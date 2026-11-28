@@ -194,30 +194,52 @@ function drawFlower(x, y, color, big) {
   }
 }
 
-function drawGhostShape(i, x, y, ang, tail, dead, white) {
-  const st = STYLE[i];
-  const outline = white ? '#ffffff' : '#14060a';
-  const body = white ? '#ffffff' : dead ? st.dark : st.body;
-  const core = white ? '#ffffff' : dead ? '#4a3a40' : st.light;
-  for (let k = tail.length - 1; k >= 0; k--) disk(tail[k].x, tail[k].y, TAIL_RADII[k] + 1, outline);
-  disk(x, y, 6.5, outline);
-  for (let k = tail.length - 1; k >= 0; k--) {
-    const fill = k >= tail.length - 2 ? outline : k >= tail.length - 3 ? (white ? '#ffffff' : st.dark) : body;
-    disk(tail[k].x, tail[k].y, TAIL_RADII[k], fill);
-  }
-  disk(x, y, 5.5, body);
-  const c = Math.cos(ang), s = Math.sin(ang);
-  disk(x + c * 0.8, y + s * 0.8, 3, core);
-  px(x + c * 1.5 - 1, y + s * 1.5 - 1, '#ffffff');
+const GHOST_ROWS = [
+  '......KK....',
+  '.....KKK....',
+  '.....KDRK...',
+  '....KRWRK...',
+  '...KRWWRK...',
+  '..KRWWWWRK..',
+  '.KRWWWPWWRK.',
+  'KRWWWWWWWWRK',
+  'KRWWRWWWWWRK',
+  'KRWWWWWWPWRK',
+  'KRRWWWWWWRRK',
+  '.KRRWWWWRRK.',
+  '..KRRRRRRK..',
+  '...KKKKKK...',
+];
+const GHOST_PIVOT_X = 6, GHOST_PIVOT_Y = 8.5, GHOST_ROTATIONS = 32, GHOST_CANVAS = 22;
+
+function makeGhostRotations(palette) {
+  const base = spriteFromRows(GHOST_ROWS, palette);
+  return Array.from({ length: GHOST_ROTATIONS }, (_, k) => {
+    const c = createCanvas(GHOST_CANVAS, GHOST_CANVAS), g = c.getContext('2d');
+    g.imageSmoothingEnabled = false;
+    g.translate(GHOST_CANVAS / 2, GHOST_CANVAS / 2);
+    g.rotate(k / GHOST_ROTATIONS * Math.PI * 2);
+    g.drawImage(base, -GHOST_PIVOT_X, -GHOST_PIVOT_Y);
+    return c;
+  });
 }
 
-function drawStaticGhost(i, x, y, ang, dead) {
-  const c = Math.cos(ang), s = Math.sin(ang);
-  const tail = TAIL_RADII.map((_, k) => {
-    const d = 4 + k * TAIL_GAP, wave = dead ? 0 : Math.sin(globalTime * 5 - k * 0.8) * k * 0.35;
-    return { x: x - c * d - s * wave, y: y - s * d + c * wave };
-  });
-  drawGhostShape(i, x, y, ang, tail, dead, false);
+const ghostRotations = STYLE.map(st => ({
+  normal: makeGhostRotations({ K: '#14060a', D: st.dark, R: st.body, W: '#ffffff', P: st.light }),
+  white: makeGhostRotations({ K: '#ffffff', D: '#ffffff', R: '#ffffff', W: '#ffffff', P: '#ffffff' }),
+  dead: makeGhostRotations({ K: '#14060a', D: '#2a1018', R: st.dark, W: '#4a3a40', P: '#3a2a30' }),
+}));
+
+function drawGhostShape(i, x, y, ang, tail, dead, white) {
+  const outline = white ? '#ffffff' : '#14060a';
+  for (let k = tail.length - 1; k >= 0; k--) disk(tail[k].x, tail[k].y, TAIL_RADII[k] + 1, outline);
+  for (let k = tail.length - 1; k >= 0; k--) {
+    disk(tail[k].x, tail[k].y, TAIL_RADII[k], k === 0 && !white ? (dead ? '#2a1018' : STYLE[i].dark) : outline);
+  }
+  const turns = (ang - Math.PI / 2) / (Math.PI * 2) * GHOST_ROTATIONS;
+  const idx = ((Math.round(turns) % GHOST_ROTATIONS) + GHOST_ROTATIONS) % GHOST_ROTATIONS;
+  const set = ghostRotations[i][white ? 'white' : dead ? 'dead' : 'normal'];
+  ctx.drawImage(set[idx], Math.round(x) - GHOST_CANVAS / 2, Math.round(y) - GHOST_CANVAS / 2);
 }
 
 function drawBanner(cx, y0, w, len, color, dir = 1) {

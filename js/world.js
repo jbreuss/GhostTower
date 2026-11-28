@@ -163,6 +163,7 @@ const wallMap = (() => {
       const light = [0.72, 0.82, 1.08, 1.0][face] * (h > hr - 3 ? 0.7 : 1) * (Math.abs(Math.abs(dx) - Math.abs(dy)) < 1.2 ? 0.75 : 1);
       map.push({
         i: y * W + x, face, U: ((vertical ? dx : dy) / h + 1) * hr, Y: (d - 1) * WALL_SCALE,
+        uSpan: hr / h, ySpan: (hr / Math.max(0.5, h - 0.5) - hr / (h + 0.5)) * WALL_SCALE,
         light, fog: ((d - 1) / (dMax - 1)) ** 1.4 * 0.8,
       });
     }
@@ -196,12 +197,21 @@ function wallTexel(face, U, Y) {
   return ry < 2 ? WALL_COL.highlight : WALL_COL.stone[Math.floor(hb * 3)];
 }
 
+const WALL_SAMPLES = [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]];
+
 function renderWalls() {
   for (const m of wallMap) {
-    const c = wallTexel(m.face, m.U, m.Y + wallFall);
-    const r = lerp(Math.min(255, c[0] * m.light), FOG_RGB[0], m.fog) | 0;
-    const g = lerp(Math.min(255, c[1] * m.light), FOG_RGB[1], m.fog) | 0;
-    const b = lerp(Math.min(255, c[2] * m.light), FOG_RGB[2], m.fog) | 0;
+    let sr = 0, sg = 0, sb = 0;
+    for (const [su, sy] of WALL_SAMPLES) {
+      const c = wallTexel(m.face, m.U + su * m.uSpan, m.Y + wallFall + sy * m.ySpan);
+      sr += c[0];
+      sg += c[1];
+      sb += c[2];
+    }
+    const k = m.light / WALL_SAMPLES.length;
+    const r = lerp(Math.min(255, sr * k), FOG_RGB[0], m.fog) | 0;
+    const g = lerp(Math.min(255, sg * k), FOG_RGB[1], m.fog) | 0;
+    const b = lerp(Math.min(255, sb * k), FOG_RGB[2], m.fog) | 0;
     wallPix[m.i] = 0xff000000 | (b << 16) | (g << 8) | r;
   }
   wallCtx.putImageData(wallImage, 0, 0);
@@ -213,15 +223,15 @@ function renderWalls() {
 const fogBase = (() => {
   const c = createCanvas(W, H), g = c.getContext('2d');
   const grd = g.createRadialGradient(ACX, ACY, 4, ACX, ACY, AHW * 1.1);
-  grd.addColorStop(0, '#d8a8d8');
-  grd.addColorStop(0.6, '#f0c8e0');
-  grd.addColorStop(1, '#fbe2ee');
+  grd.addColorStop(0, '#9a68b0');
+  grd.addColorStop(0.55, '#dca8d0');
+  grd.addColorStop(1, '#f8dcea');
   g.fillStyle = grd;
   g.fillRect(ARENA.x0, ARENA.y0, ARENA.x1 - ARENA.x0, ARENA.y1 - ARENA.y0);
   return c;
 })();
 
-const FOG_TONES = ['#ffffff', '#fdeef5', '#f6d8e8', '#ecc4dc'];
+const FOG_TONES = ['#ffffff', '#f8d8ea', '#e0aad0', '#b884b8'];
 
 function makeFogCloud() {
   const w = Math.floor(rand(16, 30)), h = Math.floor(w * rand(0.45, 0.6));
@@ -266,7 +276,7 @@ function drawWisps(near) {
     const y = ACY + Math.sin(w.a) * w.r * AHH / w.d * 1.3 + Math.cos(globalTime * 0.7 + w.seed) / w.d;
     const s = 1.6 / w.d * (1 + Math.sin(globalTime * 1.3 + w.seed) * 0.05);
     const sw = Math.round(w.sprite.width * s), sh = Math.round(w.sprite.height * s);
-    ctx.globalAlpha = clamp((4 - w.d) / 1.5, 0, 1) * clamp((w.d - 0.6) / 0.4, 0, 1) * (near ? 0.35 : 0.7);
+    ctx.globalAlpha = clamp((4 - w.d) / 1.5, 0, 1) * clamp((w.d - 0.6) / 0.4, 0, 1) * (near ? 0.35 : 0.85);
     ctx.drawImage(w.sprite, Math.round(x - sw / 2), Math.round(y - sh / 2), sw, sh);
   }
   ctx.globalAlpha = 1;

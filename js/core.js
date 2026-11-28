@@ -28,6 +28,7 @@ const ARENA = { x0: INNER.x0 + FACE, y0: INNER.y0 + FACE, x1: INNER.x1 - FACE, y
 const ACX = (ARENA.x0 + ARENA.x1) / 2, ACY = (ARENA.y0 + ARENA.y1) / 2;
 const AHW = (ARENA.x1 - ARENA.x0) / 2, AHH = (ARENA.y1 - ARENA.y0) / 2;
 const FOG = '#f6d2e2';
+const EFFECT_SHADOW = '#1a0a18';
 
 const CS_LOSER_START = 0.4, CS_LOSER_LAND = 1.0;
 const CS_WIN_START = 1.6, CS_WIN_LAND = 1.95;

@@ -11,21 +11,22 @@ function makePlayer(i) {
   return {
     i, x: i === 0 ? ACX - 50 : ACX + 50, y: ACY, vx: 0, vy: 0, kx: 0, ky: 0,
     fx: i === 0 ? 1 : -1, fy: 0, lives: MAX_LIVES, invuln: 0, flash: 0,
-    cooldown: 0, swing: null, dead: false, bob: i * 2.1, trail: [], trailTimer: 0,
+    cooldown: 0, swing: null, dead: false, bob: i * 2.1,
     ang: i === 0 ? 0 : Math.PI, tail: null,
   };
 }
 
-const TAIL_RADII = [4, 3.5, 3, 2.5, 2, 1.5];
-const TAIL_GAP = 2.0;
+const TAIL_RADII = [1.5, 1.2, 1, 0.8];
+const TAIL_GAP = 1.8;
+const TAIL_ANCHOR = 8;
 
 function animateGhost(p, dt) {
   const target = Math.atan2(p.fy, p.fx);
   p.ang += Math.atan2(Math.sin(target - p.ang), Math.cos(target - p.ang)) * Math.min(1, dt * 14);
   const c = Math.cos(p.ang), s = Math.sin(p.ang);
-  if (!p.tail) p.tail = TAIL_RADII.map((_, k) => ({ x: p.x - c * (4 + k * TAIL_GAP), y: p.y - s * (4 + k * TAIL_GAP) }));
-  p.tail[0].x = p.x - c * 4;
-  p.tail[0].y = p.y - s * 4;
+  if (!p.tail) p.tail = TAIL_RADII.map((_, k) => ({ x: p.x - c * (TAIL_ANCHOR + k * TAIL_GAP), y: p.y - s * (TAIL_ANCHOR + k * TAIL_GAP) }));
+  p.tail[0].x = p.x - c * TAIL_ANCHOR;
+  p.tail[0].y = p.y - s * TAIL_ANCHOR;
   for (let k = 1; k < p.tail.length; k++) {
     const n = p.tail[k], prev = p.tail[k - 1];
     const back = p.ang + Math.PI + Math.sin(globalTime * 5 - k * 0.8 + p.bob) * 0.5;
@@ -126,15 +127,16 @@ function updateParticles(dt) {
 function drawParticles() {
   for (const p of particles) {
     const a = p.fade ? clamp(p.life / p.max * 1.5, 0, 1) : 1;
-    if (p.glow) drawGlow(p.x, p.y, p.color, p.size * 3 + 4, a * 0.6);
+    if (p.glow) drawGlow(p.x, p.y, p.color, p.size * 3 + 4, a * 0.3);
     if (!p.core) continue;
     ctx.globalAlpha = a;
     if (p.streak) {
+      pixelLine(p.x + 1, p.y + 1, p.x + 1 - p.vx * 0.045, p.y + 1 - p.vy * 0.045, EFFECT_SHADOW);
       pixelLine(p.x, p.y, p.x - p.vx * 0.045, p.y - p.vy * 0.045, p.color);
     } else {
       const x = Math.round(p.x - p.size / 2), y = Math.round(p.y - p.size / 2);
-      if (p.outline) {
-        ctx.fillStyle = '#0a0610';
+      if (p.outline || p.size >= 2) {
+        ctx.fillStyle = EFFECT_SHADOW;
         ctx.fillRect(x - 1, y - 1, p.size + 2, p.size + 2);
       }
       ctx.fillStyle = p.color;
@@ -151,6 +153,7 @@ function drawWaves() {
     const step = clamp(1 / Math.max(r, 1), 0.02, 0.3);
     for (let a = 0; a < Math.PI * 2; a += step) {
       const c = Math.cos(a), s = Math.sin(a) * w.flat;
+      px(w.x + c * (r + 1), w.y + s * (r + 1), EFFECT_SHADOW);
       px(w.x + c * r, w.y + s * r, w.color);
       if (w.maxR > 20) px(w.x + c * (r - 1), w.y + s * (r - 1), w.color);
     }
@@ -190,14 +193,6 @@ function updatePlayer(p, dt) {
   p.kx *= decay;
   p.ky *= decay;
   clampToArena(p);
-
-  p.trailTimer += dt;
-  if (p.trailTimer >= 0.035) {
-    p.trailTimer = 0;
-    if (Math.hypot(p.vx + p.kx, p.vy + p.ky) > 30) p.trail.push({ x: p.x, y: p.y });
-    else p.trail.shift();
-    if (p.trail.length > 5) p.trail.shift();
-  }
 
   p.invuln = Math.max(0, p.invuln - dt);
   p.flash = Math.max(0, p.flash - dt);
@@ -398,6 +393,8 @@ function drawSwing(p, x, y) {
   ctx.globalAlpha = fade;
   for (let a = a0; a <= cur; a += 0.03) {
     const thick = Math.max(1, Math.round(Math.sin(Math.PI * (a - a0) / (2 * SWORD_ARC)) * 9));
+    px(x + Math.cos(a) * (SWORD_R + 1), y + Math.sin(a) * (SWORD_R + 1), EFFECT_SHADOW);
+    px(x + Math.cos(a) * (SWORD_R - thick), y + Math.sin(a) * (SWORD_R - thick), EFFECT_SHADOW);
     for (let k = 0; k < thick; k++) {
       const r = SWORD_R - k;
       px(x + Math.cos(a) * r, y + Math.sin(a) * r, k < 2 ? st.edge : k >= thick - 2 ? st.dark : st.body);
@@ -415,33 +412,26 @@ function disk(x, y, r, color) {
   }
 }
 
+const HIT_RING_COLORS = ['#ff3a4a', '#e03080', '#b030c8', '#7a2ad8', '#4a2ac8'];
+const HIT_RING_LIFE = 0.75, HIT_RING_RADIUS = 80;
+
 function drawBubble(p, x, y) {
-  const grow = clamp((INVULN_TIME - p.invuln) / 0.15, 0, 1);
-  const fade = clamp(p.invuln / 0.3, 0, 1);
-  const R = 15 * grow + Math.sin(globalTime * 20) * 0.6;
-  const cols = ['#6a3ae0', '#d040b0', '#a050f0', '#8a2ad0'];
-  drawGlow(x, y, '#a050f0', R + 8, 0.4 * fade);
-  ctx.globalAlpha = 0.85 * fade;
-  for (let n = 0; n < 18; n++) {
-    const a = n / 18 * Math.PI * 2 + globalTime * 1.5, r0 = 3 + (n % 3);
-    pixelLine(x + Math.cos(a) * r0, y + Math.sin(a) * r0, x + Math.cos(a) * R, y + Math.sin(a) * R, cols[n % 4]);
-  }
-  for (let a = 0; a < Math.PI * 2; a += 0.05) {
-    px(x + Math.cos(a) * R, y + Math.sin(a) * R, '#7a2ad8');
-    px(x + Math.cos(a) * (R + 1), y + Math.sin(a) * (R + 1), '#d050c0');
-  }
+  const t = (INVULN_TIME - p.invuln) / HIT_RING_LIFE;
+  if (t >= 1) return;
+  const r = lerp(3, HIT_RING_RADIUS, 1 - (1 - t) ** 3);
+  ctx.globalAlpha = 1 - t * t;
+  for (let a = 0; a < Math.PI * 2; a += 0.8 / r) px(x + Math.cos(a) * (r + 1), y + Math.sin(a) * (r + 1), EFFECT_SHADOW);
+  HIT_RING_COLORS.forEach((col, k) => {
+    for (const rr of [r - k * 2, r - k * 2 - 1]) {
+      if (rr < 1) continue;
+      for (let a = 0; a < Math.PI * 2; a += 0.8 / rr) px(x + Math.cos(a) * rr, y + Math.sin(a) * rr, col);
+    }
+  });
   ctx.globalAlpha = 1;
 }
 
 function drawPlayer(p) {
-  const st = STYLE[p.i];
   const x = Math.round(p.x), y = Math.round(p.y) + Math.round(Math.sin(globalTime * 4 + p.bob));
-  if (!p.dead) drawGlow(x, y, st.body, 20 + Math.sin(globalTime * 3 + p.bob) * 3, 0.4);
-  p.trail.forEach((t, k) => {
-    ctx.globalAlpha = 0.15 + 0.07 * k;
-    disk(t.x, t.y, 5.5, st.light);
-  });
-  ctx.globalAlpha = 1;
   if (p.invuln > 0 && !p.dead) drawBubble(p, x, y);
   if (p.tail) {
     const ox = x - p.x, oy = y - p.y;
@@ -531,247 +521,6 @@ function drawDeathFx() {
     }
   }
   ctx.globalAlpha = 1;
-}
-
-// ---------- Cutscene ----------
-
-const CS_VINES = Array.from({ length: Math.floor((W - 68) / 16) }, (_, k) => ({
-  x: 34 + k * 16 + rand(-4, 4), len: rand(12, 64), seed: rand(0, 10),
-  flower: Math.random() < 0.65 ? pick(FLOWER_COLORS) : null,
-}));
-const CS_GRASS = [];
-for (let x = 0; x < W; x += 2) {
-  if (Math.random() < 0.85) {
-    CS_GRASS.push({
-      x, h: Math.floor(rand(1, 6)), c: pick(LEAF_COLORS), seed: rand(0, 6),
-      flower: Math.random() < 0.12 ? pick(FLOWER_COLORS) : null,
-    });
-  }
-}
-
-function startCutscene() {
-  cs = {
-    t: 0, loser: koLoser.i, winner: 1 - koLoser.i, loserLanded: false, boom: false, stood: false,
-    fanfare: false, flash: 0, boomGlow: 0, cracks: [],
-  };
-  particles = [];
-  projectiles = [];
-  waves = [];
-  setState('cutscene');
-}
-
-function dust(x, y, n) {
-  for (let k = 0; k < n; k++) {
-    addParticle({
-      x: x + rand(-10, 10), y, vx: rand(-60, 60), vy: rand(-40, -10), grav: 40, drag: 2,
-      color: pick(['#c8b8b0', '#a898a0']), life: rand(0.5, 1.0), size: 3,
-    });
-  }
-}
-
-function explode(x, y) {
-  cs.flash = 1;
-  cs.boomGlow = 1;
-  addShake(1, 0, 6);
-  addWave(x, FLOOR - 3, '#fff2b0', 160, 0.6, 0.25);
-  addWave(x, FLOOR - 3, '#ff9a40', 110, 0.45, 0.25);
-  addWave(x, y, '#ffffff', 60, 0.3);
-  for (let k = 0; k < 120; k++) {
-    const a = rand(-Math.PI, 0), s = rand(50, 240);
-    addParticle({
-      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, grav: 160, drag: 1.4,
-      color: pick(['#fff6c0', '#ffd040', '#ff8020', '#ff4a20', '#ffffff']), life: rand(0.5, 1.2),
-      size: pick([2, 3, 3, 4]), floor: FLOOR, glow: true, streak: Math.random() < 0.3,
-    });
-  }
-  for (let k = 0; k < 30; k++) {
-    const a = rand(-Math.PI * 0.9, -Math.PI * 0.1), s = rand(90, 240);
-    addParticle({
-      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, grav: 380,
-      color: pick(['#a8988e', '#8a7a80', '#d0c0b0']), life: rand(1.2, 2.2), size: pick([2, 3, 4]),
-      floor: FLOOR - 1, outline: true,
-    });
-  }
-  for (let k = 0; k < 40; k++) {
-    const a = rand(-Math.PI * 0.95, -Math.PI * 0.05), s = rand(60, 200);
-    addParticle({
-      x, y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, grav: 50, drag: 1.6,
-      color: pick([...FLOWER_COLORS, ...LEAF_COLORS]), life: rand(2, 3.2), size: 2, flutter: true, outline: true,
-    });
-  }
-  for (let k = 0; k < 40; k++) {
-    addParticle({
-      x: x + rand(-18, 18), y: y + rand(-6, 4), vx: rand(-20, 20), vy: rand(-30, -6), drag: 0.5,
-      color: pick(['#8a86a0', '#a8a4b8', '#c8c4d0']), life: rand(1.2, 2.6), size: pick([4, 5]),
-    });
-  }
-  for (let n = 0; n < 8; n++) {
-    let cx = x + rand(-6, 6), cy = FLOOR + 1;
-    const dir = n % 2 ? 1 : -1, steps = rand(10, 30);
-    for (let s = 0; s < steps && cy < H; s++) {
-      cs.cracks.push([cx | 0, cy | 0]);
-      cx += dir * (Math.random() < 0.8 ? 1 : 0);
-      cy += Math.random() < 0.3 ? 1 : 0;
-    }
-  }
-}
-
-function updateCutscene(dt) {
-  cs.t += dt;
-  cs.flash = Math.max(0, cs.flash - dt * 2.5);
-  cs.boomGlow = Math.max(0, cs.boomGlow - dt * 0.7);
-  if (!cs.loserLanded && cs.t >= CS_LOSER_LAND) {
-    cs.loserLanded = true;
-    dust(W / 2, FLOOR, 16);
-    addWave(W / 2, FLOOR - 2, '#ffffff', 40, 0.3, 0.25);
-    addShake(0.45, 0, 3);
-    Sound.sfx('thud');
-  }
-  if (!cs.boom && cs.t >= CS_WIN_LAND) {
-    cs.boom = true;
-    explode(W / 2, FLOOR - 10);
-    Sound.sfx('explosion');
-  }
-  if (!cs.stood && cs.t >= CS_STAND) {
-    cs.stood = true;
-    dust(W / 2, FLOOR, 10);
-  }
-  if (!cs.fanfare && cs.t >= CS_TEXT - 0.3) {
-    cs.fanfare = true;
-    Sound.fanfare();
-    leafBurst(W / 2, 40, 30, 160);
-  }
-  updateParticles(dt);
-  if (cs.t >= CS_TEXT && anyPressed(START_KEYS)) startRound();
-}
-
-function drawTowerInterior() {
-  ctx.fillStyle = '#4a1c2a';
-  ctx.fillRect(0, 0, W, H);
-  for (let y = 0; y < FLOOR; y += 8) {
-    for (let x = ((y / 8) % 2) * 8 - 8; x < W; x += 16) {
-      ctx.fillStyle = '#7a2c3e';
-      ctx.fillRect(x + 1, y + 1, 14, 6);
-      ctx.fillStyle = '#94384c';
-      ctx.fillRect(x + 1, y + 1, 14, 1);
-    }
-  }
-  drawBanner(W * 0.24, 0, 18, 46, STYLE[0].body);
-  drawBanner(W * 0.76, 0, 18, 46, STYLE[1].body);
-  for (const v of CS_VINES) drawHangingVine(v.x, 0, v.len, v.seed, v.flower);
-  ctx.fillStyle = 'rgba(255,240,200,0.08)';
-  for (let y = 0; y < FLOOR; y += 2) {
-    const hw = Math.round(14 + y * 0.15);
-    ctx.fillRect(W / 2 - hw, y, hw * 2, 2);
-  }
-  ctx.fillStyle = '#5a7a4a';
-  ctx.fillRect(0, 0, 26, FLOOR);
-  ctx.fillRect(W - 26, 0, 26, FLOOR);
-  ctx.fillStyle = '#9cbe82';
-  ctx.fillRect(26, 0, 2, FLOOR);
-  ctx.fillRect(W - 28, 0, 2, FLOOR);
-  drawHangingVine(27, 0, 110, 1.3, '#ff5ab4');
-  drawHangingVine(W - 28, 0, 95, 4.1, '#5af0ff');
-  drawHangingVine(12, 0, 70, 2.2, '#ffe04a');
-  drawHangingVine(W - 13, 0, 80, 5.5, '#c07aff');
-  drawTorch(38, 84, 1.4, 1);
-  drawTorch(W - 38, 84, 1.4, 2);
-
-  ctx.fillStyle = '#8a7a7a';
-  ctx.fillRect(0, FLOOR, W, H - FLOOR);
-  ctx.fillStyle = '#b8a8a8';
-  ctx.fillRect(0, FLOOR, W, 1);
-  ctx.fillStyle = '#6a5a5a';
-  for (let r = 0; FLOOR + r * 7 < H; r++) {
-    ctx.fillRect(0, FLOOR + 6 + r * 7, W, 1);
-    for (let x = (r % 2) * 10; x < W; x += 20) ctx.fillRect(x, FLOOR + 1 + r * 7, 1, 5);
-  }
-  if (cs.boom) {
-    ctx.fillStyle = '#4a3a3a';
-    ctx.fillRect(W / 2 - 24, FLOOR, 48, 2);
-    ctx.fillStyle = '#2a1e1e';
-    for (const [x, y] of cs.cracks) ctx.fillRect(x, y, 1, 1);
-  }
-  for (const g of CS_GRASS) {
-    if (cs.boom && Math.abs(g.x - W / 2) < 26) continue;
-    const sw = Math.round(Math.sin(globalTime * 3 + g.seed) * 0.7);
-    ctx.fillStyle = g.c;
-    ctx.fillRect(g.x, FLOOR - g.h, 1, g.h);
-    px(g.x + sw, FLOOR - g.h - 1, g.c);
-    if (g.flower) {
-      drawGlow(g.x + sw, FLOOR - g.h - 1, g.flower, 5, 0.5);
-      drawFlower(g.x + sw, FLOOR - g.h - 2, g.flower, true);
-    }
-  }
-  drawShroomCluster(44, FLOOR, '#3affe0');
-  drawShroomCluster(W - 44, FLOOR, '#ff4adf');
-}
-
-function renderCutsceneScene() {
-  drawTowerInterior();
-  const t = cs.t, cx = W / 2;
-
-  if (t >= CS_LOSER_START) {
-    const k = clamp((t - CS_LOSER_START) / (CS_LOSER_LAND - CS_LOSER_START), 0, 1);
-    const cy = lerp(-20, FLOOR - 7, k * k);
-    if (k < 1) for (const dx of [-3, 3]) pixelLine(cx + dx, cy - 24, cx + dx, cy - 10, STYLE[cs.loser].light);
-    ctx.save();
-    ctx.translate(cx, FLOOR);
-    if (cs.boom) ctx.scale(1.15, 0.75);
-    ctx.translate(0, Math.round(cy - FLOOR));
-    drawStaticGhost(cs.loser, 0, 0, lerp(Math.PI / 2, 0, k), true);
-    ctx.restore();
-  }
-
-  if (t >= CS_WIN_START) {
-    const st = STYLE[cs.winner];
-    const land = FLOOR - 12;
-    let bottom = land, sx = 1, sy = 1, ang = Math.PI / 2;
-    if (t < CS_WIN_LAND) {
-      const k = (t - CS_WIN_START) / (CS_WIN_LAND - CS_WIN_START);
-      bottom = lerp(-10, land, k * k);
-      for (const dx of [-6, -3, 0, 3, 6]) pixelLine(cx + dx, bottom - 60 + Math.abs(dx) * 3, cx + dx, bottom - 17, st.light);
-      drawGlow(cx, bottom - 30, st.light, 24, 0.5);
-    } else if (t < CS_STAND) {
-      sx = 1.35;
-      sy = 0.55;
-    } else {
-      const k = clamp((t - CS_STAND) / 0.4, 0, 1), e = easeOutBack(k);
-      sx = lerp(1.35, 1, e);
-      sy = lerp(0.55, 1, e);
-      bottom = land - Math.sin(k * Math.PI) * 6;
-      ang = lerp(Math.PI / 2, -Math.PI / 2, clamp(k * 1.5, 0, 1));
-    }
-    drawGlow(cx, bottom - 8, st.body, 28, 0.55);
-    ctx.save();
-    ctx.translate(cx, Math.round(bottom));
-    ctx.scale(sx, sy);
-    drawStaticGhost(cs.winner, 0, -7, ang, false);
-    ctx.restore();
-    if (t >= CS_TEXT) drawGlow(cx, Math.round(bottom) - 7, st.edge, 18 + Math.sin(globalTime * 6) * 3, 0.5);
-  }
-
-  drawParticles();
-  if (cs.boomGlow > 0) drawGlow(cx, FLOOR - 10, '#ff9a40', 110, cs.boomGlow * 0.85);
-  drawWaves();
-}
-
-function renderCutsceneOverlay() {
-  const t = cs.t;
-  if (cs.flash > 0) {
-    ctx.fillStyle = `rgba(255,250,230,${cs.flash * 0.8})`;
-    ctx.fillRect(0, 0, W, H);
-  }
-  if (t >= CS_TEXT) {
-    const st = STYLE[cs.winner];
-    drawGlow(W / 2, 38, st.body, 80, 0.4);
-    drawText(`${st.name} GEWINNT!`, W / 2, 28, 4, st.text, 'center');
-    if (Math.floor(globalTime * 2) % 2 === 0) drawText('LEERTASTE / ENTER: NEUE RUNDE', W / 2, 58, 1, '#fff4d8', 'center');
-  }
-  if (t < 0.5) {
-    ctx.fillStyle = `rgba(255,255,255,${1 - t / 0.5})`;
-    ctx.fillRect(0, 0, W, H);
-  }
 }
 
 // ---------- Title ----------
