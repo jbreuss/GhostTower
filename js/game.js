@@ -382,6 +382,7 @@ function updateProjectiles(dt) {
 function drawProjectile(pr) {
   const st = STYLE[pr.owner];
   drawGlow(pr.x, pr.y, st.body, 13, 0.85);
+  addLight(pr.x, pr.y, 30, st.glow, 0.7);
   const d = Math.hypot(pr.vx, pr.vy) || 1, ux = pr.vx / d, uy = pr.vy / d;
   for (let k = 7; k >= 2; k--) px(pr.x - ux * k, pr.y - uy * k, k > 5 ? st.dark : k > 3 ? st.body : st.light);
   const x = Math.round(pr.x), y = Math.round(pr.y);
@@ -396,6 +397,7 @@ function drawSwing(p, x, y) {
   const s = p.swing, st = STYLE[p.i];
   if (s.clashed) return;
   const a0 = s.angle - SWORD_ARC, cur = swingAngle(s);
+  addLight(x + Math.cos(s.angle) * 18, y + Math.sin(s.angle) * 18, 55, st.edge, 0.7);
   if (cur <= a0) return;
   const fade = s.t > SWING_ACTIVE_END ? 1 - (s.t - SWING_ACTIVE_END) / (SWING_TIME - SWING_ACTIVE_END) : 1;
   const mid = (a0 + cur) / 2;
@@ -444,7 +446,10 @@ function drawBubble(p, x, y) {
 function drawPlayer(p) {
   if (p.dead && deathFx) return;
   const x = Math.round(p.x), y = Math.round(p.y) + Math.round(Math.sin(globalTime * 4 + p.bob));
-  if (!p.dead) drawGlow(x, y, STYLE[p.i].glow, 20, 0.6);
+  if (!p.dead) {
+    drawGlow(x, y, STYLE[p.i].glow, 20, 0.6);
+    addLight(x, y, 80, STYLE[p.i].glow, 0.9);
+  }
   if (p.invuln > 0 && !p.dead) drawBubble(p, x, y);
   if (p.tail) {
     const ox = x - p.x, oy = y - p.y;
@@ -479,6 +484,7 @@ function updatePlay(dt) {
     spawnTimer = Math.max(0.45, 1.1 - roundTime * 0.01) * rand(0.7, 1.3);
   }
   for (const p of players) if (p.ai) updateAI(p, dt);
+  applyPull(dt);
   for (const p of players) updatePlayer(p, dt);
   separatePlayers();
   updateObjects(dt);
@@ -635,9 +641,14 @@ function render() {
 
   ctx.save();
   applyShake();
-  if (state === 'title') renderWorld(() => titleGhosts.forEach(drawPlayer));
-  else if (state === 'cutscene') renderCutsceneScene();
-  else renderWorld(drawPlayActors);
+  if (state === 'cutscene') {
+    renderCutsceneScene();
+    applyLighting(paintCutsceneAmbient);
+  } else {
+    renderWorld(state === 'title' ? () => titleGhosts.forEach(drawPlayer) : drawPlayActors);
+    applyLighting();
+    drawGodRays();
+  }
   ctx.restore();
 
   ctx.drawImage(vignette, 0, 0);

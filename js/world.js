@@ -250,7 +250,9 @@ function drawWallTorches() {
         ctx.drawImage(TORCH_SPRITE, -Math.round(w / 2), 2, w, h);
         ctx.restore();
         const flicker = 0.85 + Math.sin(globalTime * 20 + rel) * 0.15;
-        drawGlow(x - Math.cos(ang) * (h / 2 + 2), y - Math.sin(ang) * (h / 2 + 2), '#ff9030', (14 / depth + 4) * flicker, 0.6 * (1 - fade));
+        const lx = x - Math.cos(ang) * (h / 2 + 2), ly = y - Math.sin(ang) * (h / 2 + 2);
+        drawGlow(lx, ly, '#ff9030', (14 / depth + 4) * flicker, 0.6 * (1 - fade));
+        addLight(lx, ly, 60 / depth * flicker, '#ffa040', 0.85 * (1 - fade));
       }
     }
   }

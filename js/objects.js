@@ -483,7 +483,60 @@ function makeBarrel() {
   return { shape: 'circle', r: 10, sprite: withOutline(spr), chip: '#e0a868', drift: true };
 }
 
+const PULL_RADIUS = 90, PULL_ACCEL = 110;
+
+function makeVortexStone(seed = newSeed()) {
+  const r = 10, sz = r * 2 + 4, m = sz / 2;
+  const spr = paint(sz, sz, (x, y) => {
+    const dx = x + 0.5 - m, dy = y + 0.5 - m, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    if (d > r + Math.sin(a * 6 + seed) * 0.6) return null;
+    const spiral = Math.abs(((a + d * 0.55) % Math.PI + Math.PI) % Math.PI - Math.PI / 2);
+    if (d > 1.5 && d < r - 1.5 && spiral < 0.32) return d < r * 0.5 ? '#c8fcff' : '#5ae8ff';
+    if (d <= 1.5) return '#ffffff';
+    const l = (-dx * 0.6 - dy * 0.8) / r + (objHash(x >> 1, y >> 1, seed) - 0.5) * 0.3;
+    return ['#1a1a34', '#2a2a4e', '#3e3c6a', '#5a5888'][clamp(Math.floor((l + 1) * 2), 0, 3)];
+  });
+  return {
+    shape: 'circle', r, sprite: withOutline(spr), chip: '#7af0ff', pull: true,
+    glow: [{ dx: 0, dy: 0, r: 22, color: '#5ae8ff', a: 0.6, flicker: true }],
+  };
+}
+
+function applyPull(dt) {
+  for (const o of objects) {
+    if (!o.pull || o.phase !== 'solid') continue;
+    for (const p of players) {
+      const dx = o.x - p.x, dy = o.y - p.y, d = Math.hypot(dx, dy);
+      if (d < 1 || d > PULL_RADIUS) continue;
+      const f = PULL_ACCEL * (1 - d / PULL_RADIUS) * dt;
+      p.kx += dx / d * f;
+      p.ky += dy / d * f;
+    }
+    if (Math.random() < 0.6) {
+      const a = rand(0, Math.PI * 2), r = rand(30, PULL_RADIUS * 0.8);
+      addParticle({
+        x: o.x + Math.cos(a) * r, y: o.y + Math.sin(a) * r,
+        vx: -Math.cos(a) * 45 - Math.sin(a) * 30, vy: -Math.sin(a) * 45 + Math.cos(a) * 30,
+        color: pick(['#5ae8ff', '#c8fcff', '#ffffff']), size: 1, life: r / 55, drag: 0.5, glow: true,
+      });
+    }
+  }
+}
+
+function drawPullRings(o) {
+  for (let k = 0; k < 3; k++) {
+    const r = ((globalTime * 22 + k * 25) % 75) + 15;
+    ctx.globalAlpha = 0.4 * (1 - r / 90);
+    for (let a = 0; a < Math.PI * 2; a += 0.35) {
+      const aa = a + globalTime * 1.5 + k;
+      px(o.x + Math.cos(aa) * r, o.y + Math.sin(aa) * r, '#7af0ff');
+    }
+  }
+  ctx.globalAlpha = 1;
+}
+
 const OBJECT_TYPES = [
+  [1.6, makeVortexStone],
   [3, makeStoneChunk], [3, makeWoodChunk], [2, makeBrickChunk], [2, makeMossRock], [1, makeCrystalChunk],
   [1, makeStumpChunk], [1.5, makeRootTangle], [1.5, makeSlateChunk], [1.5, makeBarrel],
   [1.5, () => makeRock()], [1, makeRockCluster], [1.2, makeBeam], [1.2, makeCrate],
@@ -637,6 +690,7 @@ function drawObjectGlow(o, alpha) {
   for (const g of o.glow) {
     const f = g.flicker ? 0.8 + Math.sin(globalTime * 17 + g.dx * 3 + g.dy) * 0.2 : 1;
     drawGlow(o.x + g.dx, o.y + g.dy, g.color, g.r * f, g.a * alpha);
+    addLight(o.x + g.dx, o.y + g.dy, g.r * 3 * f, g.color, g.a * alpha);
   }
 }
 
@@ -648,6 +702,7 @@ function drawObject(o) {
     drawBlurred(o.fogTint, o.x, o.y, scale, blur, (1 - k) * 0.85);
     drawObjectGlow(o, k * 0.6);
   } else if (o.phase === 'solid') {
+    if (o.pull) drawPullRings(o);
     drawSpriteCentered(o.shadow, o.x + 2, o.y + 3, 1, 0.3);
     drawSpriteCentered(o.sprite, o.x, o.y);
     drawObjectGlow(o, 1);

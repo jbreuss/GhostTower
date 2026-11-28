@@ -395,7 +395,11 @@ function renderCutsceneScene() {
   }
 
   drawParticles();
-  if (cs.boomGlow > 0) drawGlow(cx, FLOOR - 10, '#ff9a40', 110, cs.boomGlow * 0.85);
+  if (cs.boomGlow > 0) {
+    drawGlow(cx, FLOOR - 10, '#ff9a40', 110, cs.boomGlow * 0.85);
+    addLight(cx, FLOOR - 10, 180, '#ffa040', cs.boomGlow);
+  }
+  if (t >= CS_WIN_START) addLight(cx, t < CS_WIN_LAND ? lerp(-10, FLOOR - 12, ((t - CS_WIN_START) / (CS_WIN_LAND - CS_WIN_START)) ** 2) - 10 : FLOOR - 22, 80, STYLE[cs.winner].glow, 0.9);
   drawWaves();
 }
 

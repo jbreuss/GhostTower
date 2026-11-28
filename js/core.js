@@ -2,7 +2,7 @@
 
 const W = 576, H = 324;
 const PLAYER_R = 5;
-const MAX_LIVES = 5;
+const MAX_LIVES = 10;
 const MAX_SPEED = 88;
 const SWING_SPEED = 55;
 const ACCEL = 4.5;

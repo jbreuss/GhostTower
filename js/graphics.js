@@ -256,6 +256,7 @@ function drawBanner(cx, y0, w, len, color, dir = 1) {
 function drawTorch(x, y, k, seed) {
   const flicker = Math.sin(globalTime * 20 + seed * 3) * 0.5 + 0.5;
   drawGlow(x, y, '#ff9a30', (32 + flicker * 6) * k, 0.7);
+  addLight(x, y, (90 + flicker * 10) * k, '#ffa040', 0.9);
   const fw = Math.max(1, Math.round(3 * k)), fh = Math.max(1, Math.round(5 * k));
   ctx.fillStyle = '#3a2410';
   ctx.fillRect(Math.round(x - fw / 2), Math.round(y + fh / 2), fw, Math.max(1, Math.round(fh * 0.6)));
@@ -288,6 +289,7 @@ function drawHangingVine(x, y0, len, seed, flower) {
 
 function drawShroomCluster(x, y, color) {
   drawGlow(x, y - 4, color, 20, 0.7);
+  addLight(x, y - 4, 60, color, 0.8);
   [[-4, 3], [0, 5], [4, 2]].forEach(([dx, h]) => {
     ctx.fillStyle = '#f8f0e0';
     ctx.fillRect(x + dx, y - h, 1, h);
