@@ -424,7 +424,9 @@ const OBJECT_WEIGHT = OBJECT_TYPES.reduce((s, [w]) => s + w, 0);
 
 // ---------- Objects ----------
 
-const objHalf = o => o.shape === 'circle' ? [o.r + 1, o.r + 1] : [o.w / 2, o.h / 2];
+let objectIdCounter = 0;
+
+const objHalf = o =>o.shape === 'circle' ? [o.r + 1, o.r + 1] : [o.w / 2, o.h / 2];
 
 const fitsArena = (x, y, hx, hy) =>
   [[-hx, -hy], [hx, -hy], [-hx, hy], [hx, hy]].every(([a, b]) => towerMetric(x + a - ACX, y + b - ACY) <= R_ARENA - 2);
@@ -461,7 +463,9 @@ function spawnObject() {
     o.white = silhouette(o.sprite, '#ffffff');
     o.shadow = silhouette(o.sprite, '#000000');
     o.fogTint = silhouette(o.sprite, FOG);
+    o.id = ++objectIdCounter;
     objects.push(o);
+    if (net.role === 'host') netQueue('o', serializeObject(o));
   });
 }
 

@@ -175,7 +175,8 @@ function swingAngle(s) {
 
 function readInput(p) {
   if (p.ai) return p.ai.input;
-  const sets = soloMode ? CONTROLS : [CONTROLS[p.i]];
+  if (net.role === 'host' && p.i === 1) return takeRemoteInput();
+  const sets = soloMode || net.role ? CONTROLS : [CONTROLS[p.i]];
   let ix = 0, iy = 0;
   for (const c of sets) {
     ix += (keys.has(c.right) ? 1 : 0) - (keys.has(c.left) ? 1 : 0);
@@ -459,11 +460,13 @@ function drawPlayer(p) {
 }
 
 function drawHud() {
-  const blue = soloMode ? 'BLAU (KI)' : 'BLAU', blueX = W - 3 - textWidth(blue, 1) - 4 - MAX_LIVES * 9;
-  drawText('ROT', 3, 4, 1, STYLE[0].text, 'left', '#1a1030');
+  const red = net.role === 'host' ? 'ROT (DU)' : 'ROT';
+  const blue = soloMode ? 'BLAU (KI)' : net.role === 'guest' ? 'BLAU (DU)' : 'BLAU';
+  const redX = 3 + textWidth(red, 1) + 4, blueX = W - 3 - textWidth(blue, 1) - 4 - MAX_LIVES * 9;
+  drawText(red, 3, 4, 1, STYLE[0].text, 'left', '#1a1030');
   drawText(blue, W - 3, 4, 1, STYLE[1].text, 'right', '#1a1030');
   for (let k = 0; k < MAX_LIVES; k++) {
-    ctx.drawImage(k < players[0].lives ? heartFull[0] : heartEmpty, 18 + k * 9, 2);
+    ctx.drawImage(k < players[0].lives ? heartFull[0] : heartEmpty, redX + k * 9, 2);
     ctx.drawImage(MAX_LIVES - 1 - k < players[1].lives ? heartFull[1] : heartEmpty, blueX + k * 9, 2);
   }
 }
@@ -575,13 +578,14 @@ function renderTitleOverlay() {
   drawText('GEISTER-DUELL FUER 2 SPIELER', W / 2, 52, 1, '#ffffff', 'center', '#1a1030');
   const py = ACY - 8;
   ctx.fillStyle = 'rgba(26,16,48,0.55)';
-  ctx.fillRect(W / 2 - 112, py, 224, 66);
+  ctx.fillRect(W / 2 - 112, py, 224, 74);
   drawText('ROT: WASD + LEERTASTE', W / 2, py + 5, 1, STYLE[0].text, 'center', '#1a1030');
   drawText('BLAU: PFEILTASTEN + ENTER', W / 2, py + 13, 1, STYLE[1].text, 'center', '#1a1030');
   drawText('WEICH DEN BLOECKEN AUS, WENN SIE AUFTAUCHEN.', W / 2, py + 25, 1, '#ffffff', 'center', '#1a1030');
   drawText('SCHLAG SIE AN - DIE SPLITTER TREFFEN DEN GEGNER.', W / 2, py + 33, 1, '#ffffff', 'center', '#1a1030');
   drawText('ANGRIFFE BLOCKEN ANGRIFFE UND SPLITTER.', W / 2, py + 41, 1, '#ffffff', 'center', '#1a1030');
-  if (Math.floor(globalTime * 2.5) % 2 === 0) drawText('TASTE 1: GEGEN KI   -   TASTE 2: ZWEI SPIELER', W / 2, py + 55, 1, '#fff27a', 'center', '#1a1030');
+  drawText('1: GEGEN KI      2: ZWEI SPIELER', W / 2, py + 55, 1, '#fff27a', 'center', '#1a1030');
+  drawText('3: ONLINE ERSTELLEN      4: ONLINE BEITRETEN', W / 2, py + 64, 1, '#fff27a', 'center', '#1a1030');
   drawText(`MUSIK ${Sound.isMuted() ? 'AUS' : 'AN'} - TASTE M`, W - 3, H - 7, 1, '#ffffff', 'right', '#1a1030');
 }
 
@@ -595,12 +599,23 @@ function update(dt) {
     updateSky(dt);
     updateFog(dt);
   }
+  if (net.role === 'guest') {
+    if (state === 'lobby') updateLobby();
+    guestUpdate(dt);
+    return;
+  }
   switch (state) {
     case 'title':
       titleGhosts.forEach(g => animateGhost(g, dt));
       if (anyPressed(['Digit1', 'Numpad1'])) soloMode = true;
       if (anyPressed(['Digit2', 'Numpad2'])) soloMode = false;
       if (anyPressed(['Digit1', 'Numpad1', 'Digit2', 'Numpad2', ...START_KEYS])) startRound();
+      else if (anyPressed(['Digit3', 'Numpad3'])) netHost();
+      else if (anyPressed(['Digit4', 'Numpad4'])) netJoinStart();
+      break;
+    case 'lobby':
+      titleGhosts.forEach(g => animateGhost(g, dt));
+      updateLobby();
       break;
     case 'countdown': {
       players.forEach(p => animateGhost(p, dt));
@@ -645,7 +660,7 @@ function render() {
     renderCutsceneScene();
     applyLighting(paintCutsceneAmbient);
   } else {
-    renderWorld(state === 'title' ? () => titleGhosts.forEach(drawPlayer) : drawPlayActors);
+    renderWorld(state === 'title' || state === 'lobby' ? () => titleGhosts.forEach(drawPlayer) : drawPlayActors);
     applyLighting();
     drawGodRays();
   }
@@ -653,6 +668,9 @@ function render() {
 
   ctx.drawImage(vignette, 0, 0);
   switch (state) {
+    case 'lobby':
+      renderLobbyOverlay();
+      break;
     case 'title':
       renderTitleOverlay();
       break;
@@ -689,6 +707,7 @@ function frame(now) {
   last = now;
   update(dt);
   render();
+  netUpdate(dt);
   pressed.clear();
   requestAnimationFrame(frame);
 }

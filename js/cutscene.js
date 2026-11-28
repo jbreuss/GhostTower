@@ -262,14 +262,18 @@ function explode(x, y) {
   }
 }
 
-function updateCutscene(dt) {
-  cs.t += dt;
-  cs.flash = Math.max(0, cs.flash - dt * 2.5);
-  cs.boomGlow = Math.max(0, cs.boomGlow - dt * 0.7);
+function updateCutsceneClouds(dt) {
   for (const c of csClouds) {
     c.x += c.speed * dt;
     if (c.x > W) c.x = -c.sprite.width;
   }
+}
+
+function updateCutscene(dt) {
+  cs.t += dt;
+  cs.flash = Math.max(0, cs.flash - dt * 2.5);
+  cs.boomGlow = Math.max(0, cs.boomGlow - dt * 0.7);
+  updateCutsceneClouds(dt);
   if (!cs.loserLanded && cs.t >= CS_LOSER_LAND) {
     cs.loserLanded = true;
     dust(W / 2, FLOOR, 16);
