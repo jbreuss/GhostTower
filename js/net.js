@@ -151,12 +151,6 @@ function netDisconnected() {
 }
 
 function updateLobby() {
-  if (anyPressed(['Escape'])) {
-    netClose();
-    net.lobby = null;
-    setState('title');
-    return;
-  }
   const L = net.lobby;
   if (L?.mode !== 'join' || net.peer) return;
   for (const code of pressed) if (/^Key[A-Z]$/.test(code) && L.code.length < 4) L.code += code[3];

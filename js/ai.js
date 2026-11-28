@@ -6,9 +6,9 @@ const AI_DODGE_LOOKAHEAD = 70, AI_DODGE_WIDTH = 12;
 
 /** `notice`: chance to see a threat per decision; `aggro`: scales attack chances; `dangerAt`: approach progress at which falling blocks are avoided. */
 const AI_LEVELS = [
-  { name: 'LEICHT', think: [0.26, 0.4], notice: 0.45, aggro: 0.35, block: 0.15, shotTravel: 60, dangerAt: 0.6 },
-  { name: 'MITTEL', think: [0.15, 0.26], notice: 0.75, aggro: 0.6, block: 0.35, shotTravel: 110, dangerAt: 0.45 },
-  { name: 'SCHWER', think: [0.08, 0.16], notice: 1, aggro: 1, block: 0.6, shotTravel: 160, dangerAt: 0.35 },
+  { name: 'LEICHT', think: [0.38, 0.55], notice: 0.3, aggro: 0.2, block: 0.08, shotTravel: 40, dangerAt: 0.7 },
+  { name: 'MITTEL', think: [0.24, 0.38], notice: 0.5, aggro: 0.35, block: 0.18, shotTravel: 70, dangerAt: 0.55 },
+  { name: 'SCHWER', think: [0.15, 0.24], notice: 0.75, aggro: 0.6, block: 0.35, shotTravel: 110, dangerAt: 0.45 },
 ];
 let aiLevel = 1;
 

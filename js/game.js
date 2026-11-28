@@ -51,6 +51,17 @@ function setState(s) {
   Sound.play(s === 'cutscene' ? 'off' : 'loop');
 }
 
+function returnToTitle() {
+  netClose();
+  net.lobby = null;
+  objects = [];
+  projectiles = [];
+  particles = [];
+  waves = [];
+  cs = deathFx = koLoser = null;
+  setState('title');
+}
+
 function startRound() {
   players = [makePlayer(0), makePlayer(1)];
   players[1].ai = soloMode ? makeAI() : null;
@@ -599,6 +610,10 @@ function update(dt) {
   if (state !== 'cutscene') {
     updateSky(dt);
     updateFog(dt);
+  }
+  if (state !== 'title' && pressed.has('Escape')) {
+    returnToTitle();
+    return;
   }
   if (net.role === 'guest') {
     if (state === 'lobby') updateLobby();
