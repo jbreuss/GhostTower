@@ -1,7 +1,6 @@
 'use strict';
 
 const W = 320, H = 180;
-const HUD_H = 14;
 const PLAYER_R = 5;
 const MAX_LIVES = 5;
 const MAX_SPEED = 88;
@@ -15,11 +14,19 @@ const SWING_ACTIVE_END = 0.19;
 const SWING_COOLDOWN = 0.42;
 const INVULN_TIME = 1.1;
 const PASS_TIME = 0.35;
-const MAX_OBJECTS = 16;
+const MAX_OBJECTS = 11;
 const PROJECTILE_HOMING = 1.6;
-const FALL_SPEED = 2.0;
+const FALL_SPEED = 1.0;
 const FLOOR = 150;
 const START_KEYS = ['Space', 'Enter', 'NumpadEnter'];
+
+const TOWER = { x0: 36, y0: 14, x1: 284, y1: 178 };
+const CROWN = 10, FACE = 9;
+const INNER = { x0: TOWER.x0 + CROWN, y0: TOWER.y0 + CROWN, x1: TOWER.x1 - CROWN, y1: TOWER.y1 - CROWN };
+const ARENA = { x0: INNER.x0 + FACE, y0: INNER.y0 + FACE, x1: INNER.x1 - FACE, y1: INNER.y1 - FACE };
+const ACX = (ARENA.x0 + ARENA.x1) / 2, ACY = (ARENA.y0 + ARENA.y1) / 2;
+const AHW = (ARENA.x1 - ARENA.x0) / 2, AHH = (ARENA.y1 - ARENA.y0) / 2;
+const FOG = '#f6d2e2';
 
 const CS_LOSER_START = 0.4, CS_LOSER_LAND = 1.0;
 const CS_WIN_START = 1.6, CS_WIN_LAND = 1.95;
@@ -38,8 +45,6 @@ const STYLE = [
 const LEAF_COLORS = ['#3fa82a', '#7ae03a', '#c8ff6a', '#2a7a22'];
 const FLOWER_COLORS = ['#ff5ab4', '#ffe04a', '#5af0ff', '#ffffff', '#ff8a3a', '#c07aff'];
 const MUSHROOM_COLORS = ['#ff4adf', '#3affe0', '#ffe040', '#7aff5a'];
-const CRYSTAL_COLORS = ['#5af0ff', '#ff6ae0', '#b08aff'];
-const BANNER_COLORS = ['#e02a4a', '#2a6aff', '#2ac04a', '#a03aff', '#ff9a1a'];
 
 const canvas = document.getElementById('game');
 canvas.width = W;
@@ -80,6 +85,12 @@ function createCanvas(w, h) {
 function hexA(hex, a) {
   const n = parseInt(hex.slice(1), 16);
   return `rgba(${n >> 16},${(n >> 8) & 255},${n & 255},${a})`;
+}
+
+function mixHex(a, b, t) {
+  const na = parseInt(a.slice(1), 16), nb = parseInt(b.slice(1), 16);
+  const ch = s => Math.round(lerp((na >> s) & 255, (nb >> s) & 255, t));
+  return `rgb(${ch(16)},${ch(8)},${ch(0)})`;
 }
 
 // ---------- Sound ----------
@@ -425,8 +436,6 @@ const ghostSprites = STYLE.map(st => GHOST_TAILS.map(tail => spriteFromRows([...
   O: st.dark, B: st.body, L: st.light, D: st.dark, P: st.body,
   K: '#3a3a4a', H: '#f0f4ff', M: '#a8b0c8', G: '#ffc040',
 })));
-const ghostWhite = ghostSprites.map(frames => silhouette(frames[0], '#ffffff'));
-const ghostTint = STYLE.map((st, i) => silhouette(ghostSprites[i][0], st.light));
 
 const HEART_ROWS = ['.HH.HH.', 'HLHHHHH', 'HHHHHHH', '.HHHHH.', '..HHH..', '...H...'];
 const heartFull = STYLE.map(st => spriteFromRows(HEART_ROWS, { H: st.body, L: '#ffffff' }));
@@ -448,11 +457,16 @@ const SWORD_SPRITE = spriteFromRows([
   '..O..',
 ], { O: '#1a1030', W: '#ffffff', S: '#d8e0ec', G: '#ffc040', H: '#8a5a28' });
 
+const BIRD_FRAMES = [
+  ['WWD.....DWW', '...WWGWW...', '.....G.....', '.....O.....'],
+  ['...........', '.DWWWGWWWD.', '.W...G...W.', '.....O.....'],
+].map(rows => spriteFromRows(rows, { W: '#ffffff', D: '#7a8a9a', G: '#d8dce4', O: '#ffa030' }));
+
 const vignette = (() => {
   const c = createCanvas(W, H), g = c.getContext('2d');
-  const grd = g.createRadialGradient(W / 2, H / 2, 80, W / 2, H / 2, 200);
+  const grd = g.createRadialGradient(W / 2, H / 2, 90, W / 2, H / 2, 200);
   grd.addColorStop(0, 'rgba(0,0,0,0)');
-  grd.addColorStop(1, 'rgba(0,0,0,0.45)');
+  grd.addColorStop(1, 'rgba(0,20,40,0.3)');
   g.fillStyle = grd;
   g.fillRect(0, 0, W, H);
   return c;
@@ -494,6 +508,39 @@ function overgrow(sprite, amount) {
   }
 }
 
+const BLOCK_COLORS = [
+  ['#d8d8e4', '#a0a0b0', '#6a6a7a'],
+  ['#f0c860', '#c89a38', '#7a5a1c'],
+  ['#6a7ae0', '#3a4aa8', '#1a2460'],
+  ['#e08070', '#b05040', '#6a2a20'],
+];
+const BLOCK_TEMPLATES = [
+  [[0, 0, 3, 2]], [[0, 0, 2, 2]], [[0, 0, 4, 1]], [[0, 0, 3, 1]],
+  [[0, 0, 3, 1], [0, 1, 2, 1]], [[0, 0, 1, 2], [1, 1, 2, 1]], [[0, 0, 3, 1], [1, 1, 1, 1]], [[0, 0, 4, 1], [2, 1, 2, 1]],
+];
+
+function makeBlock() {
+  const [light, base, dark] = pick(BLOCK_COLORS);
+  const unit = Math.floor(rand(7, 10));
+  const flip = Math.random() < 0.5, mirror = Math.random() < 0.5;
+  let cells = pick(BLOCK_TEMPLATES).map(([x, y, w, h]) => flip ? [y, x, h, w] : [x, y, w, h]);
+  const cols = Math.max(...cells.map(([x, , w]) => x + w)), rows = Math.max(...cells.map(([, y, , h]) => y + h));
+  if (mirror) cells = cells.map(([x, y, w, h]) => [cols - x - w, y, w, h]);
+  const w = cols * unit, h = rows * unit;
+  const parts = cells.map(([x, y, cw, ch]) => ({ dx: x * unit - w / 2, dy: y * unit - h / 2, w: cw * unit, h: ch * unit }));
+  const inside = (x, y) => parts.some(p => x >= p.dx + w / 2 && x < p.dx + w / 2 + p.w && y >= p.dy + h / 2 && y < p.dy + h / 2 + p.h);
+  const sprite = paint(w, h, (x, y) => {
+    if (!inside(x, y)) return null;
+    if (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) return '#1e1622';
+    if (!inside(x - 2, y) || !inside(x, y - 2)) return light;
+    if (!inside(x + 2, y) || !inside(x, y + 2)) return dark;
+    if ((x % unit === 0 && y % 2 === 0) || Math.random() < 0.06) return dark;
+    return Math.random() < 0.12 ? light : base;
+  });
+  overgrow(sprite, 2);
+  return { shape: 'rect', w, h, parts, sprite, chip: light };
+}
+
 function makeRock(r = Math.floor(rand(6, 12))) {
   const bumps = Array.from({ length: 9 }, () => rand(-0.9, 0.9));
   const pal = ['#3a2e34', '#6e5e64', '#9a8a88', '#cbb8a8'];
@@ -522,7 +569,7 @@ function makeRockCluster() {
 }
 
 function makeBeam() {
-  const len = Math.floor(rand(34, 66)), horiz = Math.random() < 0.5;
+  const len = Math.floor(rand(34, 60)), horiz = Math.random() < 0.6;
   const w = horiz ? len : 8, h = horiz ? 8 : len, T = 8;
   const grain = Array.from({ length: T }, () => ({ on: Math.random() < 0.5, off: Math.floor(rand(0, 11)) }));
   const sprite = paint(w, h, (x, y) => {
@@ -568,7 +615,7 @@ function makeCrate() {
 }
 
 function makeColumn() {
-  const L = Math.floor(rand(38, 58)), T = 12, horiz = Math.random() < 0.5;
+  const L = Math.floor(rand(36, 54)), T = 12, horiz = Math.random() < 0.6;
   const jagA = Array.from({ length: T }, () => Math.floor(rand(0, 3)));
   const jagB = Array.from({ length: T }, () => Math.floor(rand(0, 3)));
   const sprite = paint(horiz ? L : T, horiz ? T : L, (x, y) => {
@@ -749,9 +796,9 @@ function makeBloom() {
 }
 
 const OBJECT_TYPES = [
-  [3, () => makeRock()], [1, makeRockCluster], [2, makeBeam], [2, makeBarrel], [2, makeCrate],
-  [1.5, makeColumn], [1, makeBell], [1, makeChandelier], [1, makeShield], [1.5, makeSpikeball],
-  [1, makeChest], [1, makeCauldron], [2, makeBush], [1, makeStump], [1.5, makeBloom],
+  [5, makeBlock], [2, () => makeRock()], [1, makeRockCluster], [1.5, makeBeam], [1.5, makeBarrel], [1.5, makeCrate],
+  [1, makeColumn], [0.8, makeBell], [0.8, makeChandelier], [0.8, makeShield], [1.2, makeSpikeball],
+  [0.8, makeChest], [0.8, makeCauldron], [1.5, makeBush], [0.8, makeStump], [1, makeBloom],
 ];
 const OBJECT_WEIGHT = OBJECT_TYPES.reduce((s, [w]) => s + w, 0);
 
@@ -814,15 +861,6 @@ function pixelLine(x0, y0, x1, y1, color) {
     if (e2 >= dy) { err += dy; x0 += sx; }
     if (e2 <= dx) { err += dx; y0 += sy; }
   }
-}
-
-function rectOutline(x, y, w, h, t, color) {
-  x = Math.round(x); y = Math.round(y); w = Math.round(w); h = Math.round(h);
-  ctx.fillStyle = color;
-  ctx.fillRect(x, y, w, t);
-  ctx.fillRect(x, y + h - t, w, t);
-  ctx.fillRect(x, y, t, h);
-  ctx.fillRect(x + w - t, y, t, h);
 }
 
 function drawSpriteCentered(sprite, cx, cy, scale = 1, alpha = 1) {
@@ -990,233 +1028,268 @@ function drawShroomCluster(x, y, color) {
   });
 }
 
-// ---------- Falling tower shaft ----------
+// ---------- Sky ----------
 
-const CX = W / 2, CY = H / 2 + 6;
-let swayX = 0, swayY = 0;
-const cxAt = d => CX + swayX * (1 - 1 / d);
-const cyAt = d => CY + swayY * (1 - 1 / d);
-const hwAt = d => (W / 2 + 8) / d;
-const hhAt = d => (H / 2 + 8) / d;
-const INWARD = [[0, 1], [0, -1], [1, 0], [-1, 0]];
+const skyCanvas = (() => {
+  const c = createCanvas(W, H), g = c.getContext('2d');
+  const grd = g.createLinearGradient(0, 0, 0, H);
+  grd.addColorStop(0, '#4aa8ec');
+  grd.addColorStop(1, '#a8dcff');
+  g.fillStyle = grd;
+  g.fillRect(0, 0, W, H);
+  return c;
+})();
 
-function sidePoint(side, along, d) {
-  const cx = cxAt(d), cy = cyAt(d), hw = hwAt(d), hh = hhAt(d);
-  if (side === 0) return [cx + along * 1.9 * hw, cy - hh];
-  if (side === 1) return [cx + along * 1.9 * hw, cy + hh];
-  if (side === 2) return [cx - hw, cy + along * 1.9 * hh];
-  return [cx + hw, cy + along * 1.9 * hh];
+function makeCloud() {
+  const w = Math.floor(rand(22, 42)), h = Math.floor(w * 0.45);
+  const puffs = Array.from({ length: 5 }, (_, k) => ({ x: (k + 0.5) * w / 5 + rand(-2, 2), y: h * 0.6 + rand(-2, 1), r: rand(h * 0.3, h * 0.55) }));
+  return paint(w, h, (x, y) => {
+    const d = Math.min(...puffs.map(p => Math.hypot(x - p.x, y - p.y) - p.r));
+    if (d > 0) return null;
+    return y > h * 0.68 ? '#d4ecfc' : d > -1.2 ? '#eef8ff' : '#ffffff';
+  });
 }
 
-function ringDecor(id) {
-  const rnd = seeded(id * 7919 + 13);
+const clouds = Array.from({ length: 8 }, () => ({ x: rand(-40, W), y: rand(-6, H - 8), speed: rand(3, 8), sprite: makeCloud() }));
+let birds = [], birdTimer = rand(2, 5);
+
+function updateSky(dt) {
+  for (const c of clouds) {
+    c.x += c.speed * dt;
+    if (c.x > W + 4) {
+      c.x = -c.sprite.width - rand(0, 30);
+      c.y = rand(-6, H - 8);
+    }
+  }
+  birdTimer -= dt;
+  if (birdTimer <= 0) {
+    const dir = Math.random() < 0.5 ? 1 : -1;
+    birds.push({ x: dir > 0 ? -14 : W + 14, y: rand(8, H - 8), vx: dir * rand(35, 55), vy: rand(-8, 8), t: rand(0, 1) });
+    birdTimer = rand(6, 14);
+  }
+  for (const b of birds) {
+    b.x += b.vx * dt;
+    b.y += b.vy * dt;
+    b.t += dt;
+  }
+  birds = birds.filter(b => b.x > -20 && b.x < W + 20);
+}
+
+function drawSky() {
+  ctx.drawImage(skyCanvas, 0, 0);
+  for (const c of clouds) ctx.drawImage(c.sprite, Math.round(c.x), Math.round(c.y));
+}
+
+function drawBirds() {
+  for (const b of birds) {
+    const spr = BIRD_FRAMES[Math.floor(b.t * 6) % 2];
+    ctx.save();
+    ctx.translate(Math.round(b.x), Math.round(b.y));
+    if (b.vx < 0) ctx.scale(-1, 1);
+    ctx.drawImage(spr, -5, -2);
+    ctx.restore();
+  }
+}
+
+// ---------- Tower ----------
+
+const towerCanvas = (() => {
+  const c = createCanvas(W, H), g = c.getContext('2d');
+  const rnd = seeded(4242);
   const pickR = arr => arr[Math.floor(rnd() * arr.length)];
-  const items = [];
-  for (let k = 0; k < 2; k++) {
-    items.push({ type: 'moss', side: Math.floor(rnd() * 4), along: rnd() - 0.5, span: 0.15 + rnd() * 0.3, flower: pickR(FLOWER_COLORS) });
-  }
-  const vines = 3 + Math.floor(rnd() * 4);
-  for (let k = 0; k < vines; k++) {
-    items.push({
-      type: 'vine', side: Math.floor(rnd() * 4), along: rnd() - 0.5, len: 0.25 + rnd() * 0.5,
-      seed: rnd() * 10, flower: rnd() < 0.6 ? pickR(FLOWER_COLORS) : null,
-    });
-  }
-  if (rnd() < 0.6) items.push({ type: 'shrooms', side: Math.floor(rnd() * 4), along: rnd() - 0.5, color: pickR(MUSHROOM_COLORS) });
-  if (rnd() < 0.45) items.push({ type: 'crystal', side: Math.floor(rnd() * 4), along: rnd() - 0.5, color: pickR(CRYSTAL_COLORS), seed: rnd() * 10 });
-  if (id % 3 === 1) {
-    items.push({ type: 'banner', top: Math.floor(id / 3) % 2 === 0, along: ((id * 53) % 40) / 40 - 0.5, color: BANNER_COLORS[id % BANNER_COLORS.length] });
-  }
-  if (id % 2 === 0) items.push({ type: 'torch', side: (id >> 1) % 4, along: ((id * 37) % 50) / 50 - 0.5 });
-  return items;
-}
+  const dot = (x, y, col) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); };
+  const NOTCH = 5;
+  const inTower = (x, y) => {
+    if (x < TOWER.x0 || x >= TOWER.x1 || y < TOWER.y0 || y >= TOWER.y1) return false;
+    const nx = x < TOWER.x0 + NOTCH || x >= TOWER.x1 - NOTCH, ny = y < TOWER.y0 + NOTCH || y >= TOWER.y1 - NOTCH;
+    if (!(nx && ny)) return true;
+    const cx = x < TOWER.x0 + NOTCH ? x - TOWER.x0 : TOWER.x1 - 1 - x;
+    const cy = y < TOWER.y0 + NOTCH ? y - TOWER.y0 : TOWER.y1 - 1 - y;
+    return cx >= 3 && cy >= 3 || (cx >= 3 && cy >= 0 && cx + cy >= 6) || (cy >= 3 && cx + cy >= 6);
+  };
+  const inInner = (x, y) => x >= INNER.x0 && x < INNER.x1 && y >= INNER.y0 && y < INNER.y1;
+  const inCrown = (x, y) => inTower(x, y) && !inInner(x, y);
 
-const rings = Array.from({ length: 8 }, (_, i) => ({ d: 0.9 + i, id: i, decor: ringDecor(i) }));
-const SPECK_KINDS = ['dust', 'dust', 'ember', 'ember', 'petal', 'petal', 'leaf', 'sparkle'];
-
-function newSpeck(d) {
-  const kind = pick(SPECK_KINDS);
-  const color = kind === 'petal' ? pick(FLOWER_COLORS)
-    : kind === 'leaf' ? pick(LEAF_COLORS)
-      : kind === 'sparkle' ? pick(['#ffffff', '#7af0ff', '#ff9af0', '#fff27a'])
-        : kind === 'ember' ? '#ffb050' : '#b8a8a0';
-  return { a: rand(0, Math.PI * 2), r: rand(0.3, 1.2), d: d ?? rand(0.9, 8.9), kind, color, spin: rand(-0.4, 0.4), seed: rand(0, 10) };
-}
-const specks = Array.from({ length: 70 }, () => newSpeck());
-
-function wallColor(d, bright = 0) {
-  const t = clamp((d - 0.9) / 8, 0, 1) ** 0.6;
-  return `rgb(${Math.round(lerp(132, 30, t) + bright)},${Math.round(lerp(112, 22, t) + bright)},${Math.round(lerp(104, 40, t) + bright)})`;
-}
-
-function updateShaft(dt) {
-  swayX = Math.sin(globalTime * 0.6) * 14;
-  swayY = Math.cos(globalTime * 0.45) * 8;
-  for (const r of rings) {
-    r.d -= dt * FALL_SPEED;
-    if (r.d < 0.9) {
-      r.d += 8;
-      r.id += 8;
-      r.decor = ringDecor(r.id);
+  for (let y = TOWER.y0; y < TOWER.y1; y++) {
+    for (let x = TOWER.x0; x < TOWER.x1; x++) {
+      if (!inCrown(x, y)) continue;
+      if (!inCrown(x - 1, y) || !inCrown(x + 1, y) || !inCrown(x, y - 1) || !inCrown(x, y + 1)) {
+        dot(x, y, '#3a0c1c');
+        continue;
+      }
+      const row = Math.floor((y - TOWER.y0) / 5);
+      if ((y - TOWER.y0) % 5 === 0 || (x + row * 5) % 10 === 0) dot(x, y, '#5a1a2a');
+      else dot(x, y, rnd() < 0.15 ? '#a24456' : rnd() < 0.1 ? '#6a2232' : '#842e40');
     }
   }
-  for (let k = 0; k < specks.length; k++) {
-    specks[k].d -= dt * FALL_SPEED;
-    specks[k].a += dt * specks[k].spin;
-    if (specks[k].d < 0.5) specks[k] = newSpeck(8.9);
-  }
-}
 
-function fillDepthRect(d, color) {
-  const hw = hwAt(d), hh = hhAt(d);
-  ctx.fillStyle = color;
-  ctx.fillRect(Math.round(cxAt(d) - hw), Math.round(cyAt(d) - hh), Math.round(hw * 2), Math.round(hh * 2));
-}
-
-function outlineDepthRect(d, t, color) {
-  rectOutline(cxAt(d) - hwAt(d), cyAt(d) - hhAt(d), hwAt(d) * 2, hhAt(d) * 2, t, color);
-}
-
-function drawJoints(d0, d1, seed, color) {
-  const ox = hwAt(d0), oy = hhAt(d0), ix = hwAt(d1), iy = hhAt(d1);
-  const ocx = cxAt(d0), ocy = cyAt(d0), icx = cxAt(d1), icy = cyAt(d1);
-  const step = 14 / d0, off = (seed % 2) * step / 2;
-  ctx.fillStyle = color;
-  const top = Math.round(ocy - oy), th = Math.max(1, Math.round(icy - iy) - top);
-  const bot = Math.round(icy + iy), bh = Math.max(1, Math.round(ocy + oy) - bot);
-  for (let x = icx - ix + off; x < icx + ix; x += step) {
-    ctx.fillRect(Math.round(x), top, 1, th);
-    ctx.fillRect(Math.round(x), bot, 1, bh);
-  }
-  const left = Math.round(ocx - ox), lw = Math.max(1, Math.round(icx - ix) - left);
-  const right = Math.round(icx + ix), rw = Math.max(1, Math.round(ocx + ox) - right);
-  for (let y = icy - iy + off; y < icy + iy; y += step) {
-    ctx.fillRect(left, Math.round(y), lw, 1);
-    ctx.fillRect(right, Math.round(y), rw, 1);
-  }
-}
-
-function drawMoss(it, d, id) {
-  const [x0, y0] = sidePoint(it.side, it.along, d);
-  const [x1, y1] = sidePoint(it.side, Math.min(0.5, it.along + it.span), d);
-  const n = Math.ceil(Math.hypot(x1 - x0, y1 - y0));
-  const th = Math.max(1, Math.round(4 / d));
-  const [ix, iy] = INWARD[it.side];
-  for (let i = 0; i <= n; i++) {
-    const t = n ? i / n : 0, x = lerp(x0, x1, t), y = lerp(y0, y1, t);
-    const h = Math.max(1, th + ((i * 7 + id) % 3) - 1);
-    for (let j = 0; j < h; j++) px(x + ix * j, y + iy * j, LEAF_COLORS[(i * 3 + j * 5 + id) % 4]);
-    if ((i + id) % 11 === 0 && d < 3) drawFlower(x + ix * h, y + iy * h, it.flower, d < 1.6);
-  }
-}
-
-function drawVine(it, d) {
-  const [sx, sy] = sidePoint(it.side, it.along, d), [ex, ey] = sidePoint(it.side, it.along, d + it.len);
-  const n = Math.max(3, Math.ceil(Math.hypot(ex - sx, ey - sy)));
-  const perp = it.side < 2 ? [1, 0] : [0, 1];
-  let vx = sx, vy = sy, k = 1;
-  for (let i = 0; i <= n; i++) {
-    const t = i / n, dd = d + it.len * t;
-    k = 1 / dd;
-    const [x, y] = sidePoint(it.side, it.along, dd);
-    const sway = Math.sin(t * 6 + it.seed + globalTime * 2.2) * (1 + t * 2.5) * k * 1.5;
-    vx = x + perp[0] * sway;
-    vy = y + perp[1] * sway;
-    px(vx, vy, '#2a7a22');
-    if (i % 3 === 0) {
-      const side = (i / 3) % 2 ? 1 : -1, l = Math.max(1, Math.round(2 * k));
-      for (let j = 1; j <= l; j++) px(vx + perp[0] * side * j, vy + perp[1] * side * j, j === l ? '#c8ff6a' : '#7ae03a');
+  const FACE_COLORS = ['#b4d49a', '#9cbe82', '#a8ca8e', '#88ac70'];
+  const tri = v => Math.abs((((v % 10) + 10) % 10) - 5);
+  for (let y = INNER.y0; y < INNER.y1; y++) {
+    for (let x = INNER.x0; x < INNER.x1; x++) {
+      if (x >= ARENA.x0 && x < ARENA.x1 && y >= ARENA.y0 && y < ARENA.y1) continue;
+      const dt = y - INNER.y0, db = INNER.y1 - 1 - y, dl = x - INNER.x0, dr = INNER.x1 - 1 - x;
+      const m = Math.min(dt, db, dl, dr);
+      const face = m === dt ? 0 : m === db ? 3 : m === dl ? 1 : 2;
+      const along = face === 0 || face === 3 ? x : y;
+      const t = m / FACE;
+      const zig = Math.floor(2 + tri(along) * 0.8);
+      let col = mixHex(FACE_COLORS[face], FOG, t * 0.55);
+      const onDiag = (dt === dl || dt === dr || db === dl || db === dr) && m < FACE;
+      if (onDiag) col = '#4a6a3a';
+      else if (Math.floor(along / 26) % 3 !== 2 && (m === zig || m === zig + 1)) col = m === zig ? '#ffc848' : '#f09a20';
+      else if (m % 3 === 2) col = mixHex('#6a8a58', FOG, t * 0.5);
+      else if ((along + Math.floor(m / 3) * 4) % 8 === 0) col = mixHex('#7a9a64', FOG, t * 0.5);
+      else if (rnd() < 0.08) col = pickR(LEAF_COLORS);
+      g.fillStyle = col;
+      g.fillRect(x, y, 1, 1);
     }
   }
-  if (it.flower) {
-    drawGlow(vx, vy, it.flower, 8 * k + 3, 0.55);
-    drawFlower(vx, vy, it.flower, k > 0.5);
-  }
-}
 
-function drawShrooms(it, d) {
-  const dd = d + 0.3, k = 1 / dd;
-  const [x, y] = sidePoint(it.side, it.along, dd);
-  const perp = it.side < 2 ? [1, 0] : [0, 1];
-  drawGlow(x, y, it.color, 16 * k + 3, 0.65);
-  for (let m = -1; m <= 1; m++) {
-    const cx = x + perp[0] * m * 4 * k, cy = y + perp[1] * m * 4 * k;
-    const cw = Math.max(2, Math.round((m === 0 ? 4 : 3) * k)), ch = Math.max(1, Math.round(2 * k));
-    ctx.fillStyle = '#f8f0e0';
-    ctx.fillRect(Math.round(cx), Math.round(cy), 1, ch + 1);
-    ctx.fillStyle = it.color;
-    ctx.fillRect(Math.round(cx - cw / 2), Math.round(cy - ch), cw, ch);
-    px(cx - cw / 4, cy - ch, '#ffffff');
-  }
-}
+  const WINDOW = spriteFromRows([
+    '..WWW..',
+    '.WDWDW.',
+    'WDDWDDW',
+    'WWWWWWW',
+    'WDDWDDW',
+    'WDDWDDW',
+    'WWWWWWW',
+  ], { W: '#f4f0e4', D: '#2a2a48' });
+  for (const x of [104, 214]) g.drawImage(WINDOW, x - 3, INNER.y0 + 1);
+  for (const x of [160]) g.drawImage(WINDOW, x - 3, ARENA.y1 + 1);
+  for (const y of [78]) g.drawImage(WINDOW, INNER.x0 + 1, y - 3);
+  for (const y of [104]) g.drawImage(WINDOW, ARENA.x1 + 1, y - 3);
 
-function drawCrystal(it, d) {
-  const dd = d + 0.5, k = 1 / dd;
-  const [x, y] = sidePoint(it.side, it.along, dd);
-  drawGlow(x, y, it.color, 20 * k + 3, 0.6 + Math.sin(globalTime * 4 + it.seed) * 0.3);
-  const w = Math.max(1, Math.round(2 * k)), h = Math.max(2, Math.round(6 * k));
-  ctx.fillStyle = it.color;
-  ctx.fillRect(Math.round(x - w / 2), Math.round(y - h / 2), w, h);
-  px(x - w / 2, y - h / 2, '#ffffff');
-}
-
-function drawRingDecor(r) {
-  for (const it of r.decor) {
-    if (it.type === 'moss') drawMoss(it, r.d, r.id);
-    else if (it.type === 'vine') drawVine(it, r.d);
-    else if (it.type === 'shrooms') drawShrooms(it, r.d);
-    else if (it.type === 'crystal') drawCrystal(it, r.d);
-    else if (it.type === 'banner') {
-      const y0 = it.top ? cyAt(r.d) - hhAt(r.d) : cyAt(r.d) + hhAt(r.d);
-      drawBanner(cxAt(r.d) + it.along * 1.4 * hwAt(r.d), y0, 12 / r.d, hhAt(r.d) - hhAt(r.d + 0.4), it.color, it.top ? 1 : -1);
-    } else if (it.type === 'torch') {
-      const [tx, ty] = sidePoint(it.side, it.along, r.d + 0.5);
-      if (tx > -10 && tx < W + 10 && ty > -10 && ty < H + 10) drawTorch(tx, ty, 1 / (r.d + 0.5), r.id);
+  for (let k = 0; k < 26; k++) {
+    const side = Math.floor(rnd() * 4);
+    let x, y;
+    if (side < 2) { x = Math.floor(lerp(INNER.x0 + 10, INNER.x1 - 10, rnd())); y = side === 0 ? INNER.y0 : ARENA.y1; }
+    else { y = Math.floor(lerp(INNER.y0 + 10, INNER.y1 - 10, rnd())); x = side === 2 ? INNER.x0 : ARENA.x1; }
+    const len = 3 + Math.floor(rnd() * (FACE - 2));
+    for (let i = 0; i < len; i++) {
+      const vx = side < 2 ? x + (i % 4 === 1 ? 1 : 0) : (side === 2 ? x + i : x + FACE - 1 - i);
+      const vy = side < 2 ? (side === 0 ? y + i : y + FACE - 1 - i) : y + (i % 4 === 1 ? 1 : 0);
+      dot(vx, vy, '#2a7a22');
+      if (i % 2 === 0) dot(vx + (side < 2 ? 1 : 0), vy + (side < 2 ? 0 : 1), pickR(LEAF_COLORS));
     }
+    if (rnd() < 0.5) dot(x, y, pickR(FLOWER_COLORS));
+  }
+
+  const clump = (cx, cy) => {
+    for (let k = 0; k < 5; k++) {
+      const x = Math.round(cx + (rnd() - 0.5) * 9), y = Math.round(cy + (rnd() - 0.5) * 7);
+      g.fillStyle = pickR(['#1a6a4a', '#2a8a5e', '#0e4a34']);
+      g.fillRect(x, y, 3, 3);
+      dot(x, y, '#3aa070');
+    }
+  };
+  for (const [x, y] of [[INNER.x0 + 3, INNER.y0 + 3], [INNER.x1 - 4, INNER.y0 + 3], [INNER.x0 + 3, INNER.y1 - 4], [INNER.x1 - 4, INNER.y1 - 4]]) clump(x, y);
+  for (let k = 0; k < 6; k++) {
+    const side = Math.floor(rnd() * 4);
+    const x = side < 2 ? lerp(INNER.x0 + 20, INNER.x1 - 20, rnd()) : side === 2 ? INNER.x0 - 2 : INNER.x1 + 1;
+    const y = side >= 2 ? lerp(INNER.y0 + 20, INNER.y1 - 20, rnd()) : side === 0 ? INNER.y0 - 2 : INNER.y1 + 1;
+    clump(x, y);
+  }
+
+  for (let k = 0; k < 90; k++) {
+    const x = Math.floor(lerp(TOWER.x0 + 2, TOWER.x1 - 3, rnd())), y = Math.floor(lerp(TOWER.y0 + 2, TOWER.y1 - 3, rnd()));
+    if (!inCrown(x, y) || !inCrown(x - 1, y + 1) || !inCrown(x + 1, y + 1)) continue;
+    const col = pickR(LEAF_COLORS);
+    dot(x - 1, y + 1, '#2a7a22');
+    dot(x, y, col);
+    dot(x + 1, y + 1, '#2a7a22');
+    if (rnd() < 0.5) dot(x + 2, y, pickR(LEAF_COLORS));
+    if (rnd() < 0.2) dot(x, y - 1, pickR(FLOWER_COLORS));
+  }
+  return c;
+})();
+
+// ---------- Fog ----------
+
+const fogBase = (() => {
+  const c = createCanvas(W, H), g = c.getContext('2d');
+  const grd = g.createRadialGradient(ACX, ACY, 4, ACX, ACY, AHW * 1.1);
+  grd.addColorStop(0, '#d8a8d8');
+  grd.addColorStop(0.6, '#f0c8e0');
+  grd.addColorStop(1, '#fbe2ee');
+  g.fillStyle = grd;
+  g.fillRect(ARENA.x0, ARENA.y0, ARENA.x1 - ARENA.x0, ARENA.y1 - ARENA.y0);
+  return c;
+})();
+
+const WISP_COLORS = ['#ffffff', '#ffe0f0', '#ecd4fa'];
+const wispSprites = WISP_COLORS.map(col => {
+  const c = createCanvas(64, 64), g = c.getContext('2d');
+  const grd = g.createRadialGradient(32, 32, 0, 32, 32, 32);
+  grd.addColorStop(0, hexA(col, 0.9));
+  grd.addColorStop(0.5, hexA(col, 0.4));
+  grd.addColorStop(1, hexA(col, 0));
+  g.fillStyle = grd;
+  g.fillRect(0, 0, 64, 64);
+  return c;
+});
+
+const newWisp = d => ({ a: rand(0, Math.PI * 2), r: rand(0.1, 0.9), d: d ?? rand(0.6, 4), size: rand(40, 80), sprite: pick(wispSprites), spin: rand(-0.2, 0.2) });
+const wisps = Array.from({ length: 16 }, () => newWisp());
+const newMote = d => ({ a: rand(0, Math.PI * 2), r: rand(0.1, 1), d: d ?? rand(0.6, 4), color: pick([...FLOWER_COLORS, ...LEAF_COLORS, '#ffffff']), spark: Math.random() < 0.3, seed: rand(0, 10) });
+const motes = Array.from({ length: 26 }, () => newMote());
+
+function updateFog(dt) {
+  for (let k = 0; k < wisps.length; k++) {
+    wisps[k].d -= dt * FALL_SPEED;
+    wisps[k].a += dt * wisps[k].spin;
+    if (wisps[k].d < 0.6) wisps[k] = newWisp(4);
+  }
+  for (let k = 0; k < motes.length; k++) {
+    motes[k].d -= dt * FALL_SPEED * 1.3;
+    if (motes[k].d < 0.6) motes[k] = newMote(4);
   }
 }
 
-function drawShaft() {
-  ctx.fillStyle = '#140e18';
-  ctx.fillRect(0, 0, W, H);
-  const sorted = [...rings].sort((a, b) => a.d - b.d);
-  const list = [{ d: sorted[0].d - 1, id: sorted[0].id - 1 }, ...sorted];
-  for (const r of list) {
-    if (r.d > 0.1) fillDepthRect(r.d, wallColor(r.d));
-    for (let k = 0; k < 4; k++) {
-      const dc = r.d + k * 0.25;
-      if (dc < 0.2) continue;
-      const line = wallColor(dc, -18);
-      if (k > 0) outlineDepthRect(dc, 1, line);
-      if (dc < 4) drawJoints(dc, dc + 0.25, k + r.id, line);
-    }
-    if (r.d > 0.2) outlineDepthRect(r.d, r.d < 1.5 ? 3 : r.d < 3 ? 2 : 1, wallColor(r.d, 34));
+function clipArena() {
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(ARENA.x0, ARENA.y0, ARENA.x1 - ARENA.x0, ARENA.y1 - ARENA.y0);
+  ctx.clip();
+}
+
+function drawWisps(near) {
+  ctx.save();
+  ctx.imageSmoothingEnabled = true;
+  for (const w of wisps) {
+    if ((w.d < 1.4) !== near) continue;
+    const x = ACX + Math.cos(w.a) * w.r * AHW / w.d * 1.2, y = ACY + Math.sin(w.a) * w.r * AHH / w.d * 1.2;
+    const s = w.size / w.d;
+    ctx.globalAlpha = clamp((4 - w.d) / 1.5, 0, 1) * clamp((w.d - 0.6) / 0.5, 0, 1) * (near ? 0.3 : 0.6);
+    ctx.drawImage(w.sprite, Math.round(x - s / 2), Math.round(y - s / 2), Math.round(s), Math.round(s));
   }
-  const far = sorted[sorted.length - 1].d + 1;
-  fillDepthRect(far, '#0a0614');
-  const ax = cxAt(far), ay = cyAt(far);
-  drawGlow(ax, ay, '#c04aff', 54 + Math.sin(globalTime * 2) * 6, 0.6);
-  drawGlow(ax + Math.cos(globalTime * 1.3) * 16, ay + Math.sin(globalTime * 1.3) * 9, '#3af0ff', 30, 0.5);
-  drawGlow(ax - Math.cos(globalTime * 1.3) * 16, ay - Math.sin(globalTime * 1.3) * 9, '#ff4ab4', 30, 0.5);
-  for (let i = sorted.length - 1; i >= 0; i--) drawRingDecor(sorted[i]);
-  for (const s of specks) {
-    const x = cxAt(s.d) + Math.cos(s.a) * s.r * (W / 2) / s.d;
-    const y = cyAt(s.d) + Math.sin(s.a) * s.r * (H / 2) / s.d;
-    if (s.kind === 'ember') {
-      if (s.d < 4) drawGlow(x, y, '#ff7020', 12 / s.d, 0.55);
-      px(x, y, s.color);
-    } else if (s.kind === 'sparkle') {
-      const tw = 0.5 + 0.5 * Math.sin(globalTime * 8 + s.seed);
-      drawGlow(x, y, s.color, 8 / s.d + 2, tw * 0.7);
+  ctx.restore();
+}
+
+function drawFogBack() {
+  clipArena();
+  ctx.drawImage(fogBase, 0, 0);
+  drawWisps(false);
+  for (const m of motes) {
+    const x = ACX + Math.cos(m.a) * m.r * AHW / m.d, y = ACY + Math.sin(m.a) * m.r * AHH / m.d;
+    ctx.globalAlpha = clamp((4 - m.d) / 1.5, 0, 1);
+    if (m.spark) {
+      drawGlow(x, y, m.color, 6 / m.d + 2, 0.5 + Math.sin(globalTime * 8 + m.seed) * 0.3);
       px(x, y, '#ffffff');
-    } else if (s.kind === 'petal' || s.kind === 'leaf') {
-      const size = s.d < 2.5 ? 2 : 1;
-      ctx.fillStyle = s.color;
-      ctx.fillRect(Math.round(x), Math.round(y), size, size);
     } else {
-      px(x, y, s.color);
+      ctx.fillStyle = m.color;
+      const s = m.d < 1.5 ? 2 : 1;
+      ctx.fillRect(Math.round(x), Math.round(y), s, s);
     }
   }
+  ctx.globalAlpha = 1;
+  ctx.restore();
+}
+
+function drawFogFront() {
+  clipArena();
+  drawWisps(true);
+  ctx.restore();
 }
 
 // ---------- Game state ----------
@@ -1228,16 +1301,40 @@ let koLoser = null, cs = null;
 
 function makePlayer(i) {
   return {
-    i, x: i === 0 ? 100 : 220, y: 100, vx: 0, vy: 0, kx: 0, ky: 0,
+    i, x: i === 0 ? ACX - 50 : ACX + 50, y: ACY, vx: 0, vy: 0, kx: 0, ky: 0,
     fx: i === 0 ? 1 : -1, fy: 0, lives: MAX_LIVES, invuln: 0, flash: 0,
     cooldown: 0, swing: null, dead: false, bob: i * 2.1, trail: [], trailTimer: 0,
+    ang: i === 0 ? 0 : Math.PI, tail: null,
   };
+}
+
+const TAIL_RADII = [5, 4.5, 4, 3.5, 3, 2.5, 2, 1.5];
+const TAIL_GAP = 2.3;
+
+function animateGhost(p, dt) {
+  const target = Math.atan2(p.fy, p.fx);
+  p.ang += Math.atan2(Math.sin(target - p.ang), Math.cos(target - p.ang)) * Math.min(1, dt * 14);
+  const c = Math.cos(p.ang), s = Math.sin(p.ang);
+  if (!p.tail) p.tail = TAIL_RADII.map((_, k) => ({ x: p.x - c * (4 + k * TAIL_GAP), y: p.y - s * (4 + k * TAIL_GAP) }));
+  p.tail[0].x = p.x - c * 4;
+  p.tail[0].y = p.y - s * 4;
+  for (let k = 1; k < p.tail.length; k++) {
+    const n = p.tail[k], prev = p.tail[k - 1];
+    const back = p.ang + Math.PI + Math.sin(globalTime * 5 - k * 0.8 + p.bob) * 0.5;
+    n.x += Math.cos(back) * 30 * dt;
+    n.y += Math.sin(back) * 30 * dt;
+    const dx = n.x - prev.x, dy = n.y - prev.y, d = Math.hypot(dx, dy);
+    if (d > TAIL_GAP) {
+      n.x = prev.x + dx / d * TAIL_GAP;
+      n.y = prev.y + dy / d * TAIL_GAP;
+    }
+  }
 }
 
 const titleGhosts = [makePlayer(0), makePlayer(1)];
 titleGhosts[0].x = 128;
 titleGhosts[1].x = 192;
-titleGhosts.forEach(g => { g.y = 78; });
+titleGhosts.forEach(g => { g.y = 76; });
 
 function setState(s) {
   state = s;
@@ -1362,19 +1459,20 @@ function spawnObject() {
     if ((roll -= w) <= 0) { make = fn; break; }
   }
   const made = [].concat(make());
-  const approach = Math.max(1.1, 2.0 - roundTime * 0.008), solidTime = rand(1.6, 2.4);
-  const bx = rand(34, W - 34), by = rand(HUD_H + 30, H - 28);
+  const approach = Math.max(1.1, 2.0 - roundTime * 0.008), solidTime = rand(1.8, 2.8);
+  const bx = rand(ARENA.x0 + 26, ARENA.x1 - 26), by = rand(ARENA.y0 + 20, ARENA.y1 - 20);
   made.forEach((m, k) => {
     const o = Object.assign(m, {
       t: 0, approach: approach + k * 0.15, solidTime, phase: 'approach', hitFlash: 0, landFlash: 0, vx: 0, vy: 0,
     });
+    if (o.shape === 'rect' && !o.parts) o.parts = [{ dx: -o.w / 2, dy: -o.h / 2, w: o.w, h: o.h }];
     const [hx, hy] = objHalf(o);
     if (made.length > 1) {
-      o.x = clamp(bx + m.ox, hx + 2, W - hx - 2);
-      o.y = clamp(by + m.oy, HUD_H + hy + 2, H - hy - 2);
+      o.x = clamp(bx + m.ox, ARENA.x0 + hx + 2, ARENA.x1 - hx - 2);
+      o.y = clamp(by + m.oy, ARENA.y0 + hy + 2, ARENA.y1 - hy - 2);
     } else {
-      o.x = rand(hx + 4, W - hx - 4);
-      o.y = rand(HUD_H + hy + 3, H - hy - 3);
+      o.x = rand(ARENA.x0 + hx + 3, ARENA.x1 - hx - 3);
+      o.y = rand(ARENA.y0 + hy + 3, ARENA.y1 - hy - 3);
     }
     if (o.drift) {
       const a = rand(0, Math.PI * 2), s = rand(8, 18);
@@ -1383,8 +1481,21 @@ function spawnObject() {
     }
     o.white = silhouette(o.sprite, '#ffffff');
     o.shadow = silhouette(o.sprite, '#000000');
+    o.fogTint = silhouette(o.sprite, FOG);
     objects.push(o);
   });
+}
+
+function landOnPlayers(o) {
+  for (const p of players) {
+    const cp = closestPoint(o, p.x, p.y);
+    const d = Math.hypot(p.x - cp.x, p.y - cp.y);
+    if (!cp.inside && d >= PLAYER_R) continue;
+    pushOut(p, o, cp, d);
+    clampToArena(p);
+    const e = closestPoint(o, p.x, p.y);
+    hurt(p, e.x, e.y);
+  }
 }
 
 function updateObjects(dt) {
@@ -1396,8 +1507,8 @@ function updateObjects(dt) {
       const [hx, hy] = objHalf(o);
       o.x += o.vx * dt;
       o.y += o.vy * dt;
-      if (o.x < hx + 2 || o.x > W - hx - 2) { o.vx *= -1; o.x = clamp(o.x, hx + 2, W - hx - 2); }
-      if (o.y < HUD_H + hy + 2 || o.y > H - hy - 2) { o.vy *= -1; o.y = clamp(o.y, HUD_H + hy + 2, H - hy - 2); }
+      if (o.x < ARENA.x0 + hx + 2 || o.x > ARENA.x1 - hx - 2) { o.vx *= -1; o.x = clamp(o.x, ARENA.x0 + hx + 2, ARENA.x1 - hx - 2); }
+      if (o.y < ARENA.y0 + hy + 2 || o.y > ARENA.y1 - hy - 2) { o.vy *= -1; o.y = clamp(o.y, ARENA.y0 + hy + 2, ARENA.y1 - hy - 2); }
     }
     const prev = o.phase;
     const end = o.approach + o.solidTime;
@@ -1409,6 +1520,7 @@ function updateObjects(dt) {
       leafBurst(o.x, o.y, 6, 70);
       addShake(0.1);
       Sound.sfx('land');
+      landOnPlayers(o);
     }
   }
   objects = objects.filter(o => o.phase !== 'gone');
@@ -1420,8 +1532,15 @@ function closestPoint(o, x, y) {
     if (d <= o.r) return { x, y, inside: true };
     return { x: o.x + dx / d * o.r, y: o.y + dy / d * o.r, inside: false };
   }
-  const cx = clamp(x, o.x - o.w / 2, o.x + o.w / 2), cy = clamp(y, o.y - o.h / 2, o.y + o.h / 2);
-  return { x: cx, y: cy, inside: cx === x && cy === y };
+  let best = null;
+  for (const part of o.parts) {
+    const x0 = o.x + part.dx, y0 = o.y + part.dy;
+    const cx = clamp(x, x0, x0 + part.w), cy = clamp(y, y0, y0 + part.h);
+    const inside = cx === x && cy === y, d = Math.hypot(x - cx, y - cy);
+    if (!best || inside || d < best.d) best = { x: cx, y: cy, inside, d, part };
+    if (inside) break;
+  }
+  return best;
 }
 
 function pushOut(p, o, cp, d) {
@@ -1434,12 +1553,13 @@ function pushOut(p, o, cp, d) {
     p.x = cp.x + (p.x - cp.x) / d * PLAYER_R;
     p.y = cp.y + (p.y - cp.y) / d * PLAYER_R;
   } else {
-    const l = p.x - (o.x - o.w / 2), r = o.x + o.w / 2 - p.x, t = p.y - (o.y - o.h / 2), b = o.y + o.h / 2 - p.y;
+    const x0 = o.x + cp.part.dx, y0 = o.y + cp.part.dy, x1 = x0 + cp.part.w, y1 = y0 + cp.part.h;
+    const l = p.x - x0, r = x1 - p.x, t = p.y - y0, b = y1 - p.y;
     const m = Math.min(l, r, t, b);
-    if (m === l) p.x = o.x - o.w / 2 - PLAYER_R;
-    else if (m === r) p.x = o.x + o.w / 2 + PLAYER_R;
-    else if (m === t) p.y = o.y - o.h / 2 - PLAYER_R;
-    else p.y = o.y + o.h / 2 + PLAYER_R;
+    if (m === l) p.x = x0 - PLAYER_R;
+    else if (m === r) p.x = x1 + PLAYER_R;
+    else if (m === t) p.y = y0 - PLAYER_R;
+    else p.y = y1 + PLAYER_R;
   }
 }
 
@@ -1452,8 +1572,6 @@ function collidePlayersWithObjects() {
       if (!cp.inside && d >= PLAYER_R) continue;
       pushOut(p, o, cp, d);
       clampToArena(p);
-      const e = closestPoint(o, p.x, p.y);
-      hurt(p, e.x, e.y);
     }
   }
 }
@@ -1469,10 +1587,12 @@ function drawObjectGlow(o, alpha) {
 function drawObject(o) {
   if (o.phase === 'approach') {
     const k = o.t / o.approach;
-    drawBlurred(o.sprite, o.x, o.y, 0.4 + 0.6 * k * k, 1 + (1 - k) * 7, 0.2 + 0.6 * k);
+    const scale = 0.4 + 0.6 * k * k, blur = 1 + (1 - k) * 7;
+    drawBlurred(o.sprite, o.x, o.y, scale, blur, 0.25 + 0.65 * k);
+    drawBlurred(o.fogTint, o.x, o.y, scale, blur, (1 - k) * 0.85);
     drawObjectGlow(o, k * 0.6);
   } else if (o.phase === 'solid') {
-    drawSpriteCentered(o.shadow, o.x + 2, o.y + 3, 1, 0.35);
+    drawSpriteCentered(o.shadow, o.x + 2, o.y + 3, 1, 0.3);
     drawSpriteCentered(o.sprite, o.x, o.y);
     drawObjectGlow(o, 1);
     const f = Math.max(o.landFlash / 0.18, o.hitFlash / 0.1);
@@ -1490,8 +1610,8 @@ function drawObject(o) {
 // ---------- Players & combat ----------
 
 function clampToArena(p) {
-  p.x = clamp(p.x, 8, W - 8);
-  p.y = clamp(p.y, HUD_H + 9, H - 8);
+  p.x = clamp(p.x, ARENA.x0 + 6, ARENA.x1 - 6);
+  p.y = clamp(p.y, ARENA.y0 + 8, ARENA.y1 - 6);
 }
 
 function swingAngle(s) {
@@ -1541,6 +1661,7 @@ function updatePlayer(p, dt) {
     addShake(0.08, p.fx * 1.5, p.fy * 1.5);
     Sound.sfx('swing');
   }
+  animateGhost(p, dt);
   if (swingActive(p)) {
     const a = swingAngle(p.swing);
     for (let n = 0; n < 2; n++) {
@@ -1728,7 +1849,7 @@ function drawSwing(p, x, y) {
       const inner = SWORD_R - Math.round((1 - age) * 16);
       ctx.globalAlpha = clamp(fade * (1 - age) * 0.95, 0, 1);
       for (let r = inner; r <= SWORD_R + 1; r++) {
-        const col = r >= SWORD_R ? '#ffffff' : r >= SWORD_R - 4 ? st.light : st.body;
+        const col = r >= SWORD_R ? '#ffffff' : r >= SWORD_R - 4 ? st.body : r <= inner + 1 ? st.dark : st.light;
         px(x + Math.cos(a) * r, y + Math.sin(a) * r, col);
       }
     }
@@ -1738,52 +1859,71 @@ function drawSwing(p, x, y) {
   drawGlow(x + Math.cos(cur) * 23, y + Math.sin(cur) * 23, '#ffffff', 12, 0.7);
 }
 
+function disk(x, y, r, color) {
+  const cx = Math.round(x), cy = Math.round(y), R = Math.floor(r);
+  ctx.fillStyle = color;
+  for (let dy = -R; dy <= R; dy++) {
+    const w = Math.floor(Math.sqrt(r * r - dy * dy));
+    ctx.fillRect(cx - w, cy + dy, w * 2 + 1, 1);
+  }
+}
+
+function drawGhostTopDown(p, x, y) {
+  const st = STYLE[p.i], white = p.flash > 0;
+  const body = white ? '#ffffff' : st.body, light = white ? '#ffffff' : st.light, dark = white ? '#ffffff' : st.dark;
+  const c = Math.cos(p.ang), s = Math.sin(p.ang);
+  const ox = x - p.x, oy = y - p.y, tail = p.tail;
+  for (let k = tail.length - 1; k >= 0; k--) disk(tail[k].x + ox, tail[k].y + oy, TAIL_RADII[k] + 1, dark);
+  disk(x, y, 7, dark);
+  for (let k = tail.length - 1; k >= 0; k--) {
+    disk(tail[k].x + ox, tail[k].y + oy, TAIL_RADII[k], body);
+    if (k < 5) px(tail[k].x + ox - 1, tail[k].y + oy - 1, light);
+  }
+  disk(x, y, 6, body);
+  disk(x - 2, y - 2, 2, light);
+  const hx = x - c * 2, hy = y - s * 2;
+  disk(hx, hy, 4, white ? '#ffffff' : '#ffc040');
+  disk(hx, hy, 3, white ? '#ffffff' : '#a8b0c8');
+  px(hx - 1, hy - 1, '#f0f4ff');
+  for (let k = 1; k <= 4; k++) {
+    const wave = Math.sin(globalTime * 10 - k) * 0.2 * k;
+    px(hx - c * (k + 2) - s * wave, hy - s * (k + 2) + c * wave, k < 3 ? light : body);
+  }
+  for (const side of [-1, 1]) {
+    const ex = x + c * 4 - s * side * 2.2, ey = y + s * 4 + c * side * 2.2;
+    if (p.dead) {
+      for (const [a, b] of [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]]) px(ex + a, ey + b, '#1a1030');
+    } else {
+      ctx.fillStyle = '#ffffff';
+      ctx.fillRect(Math.round(ex) - 1, Math.round(ey) - 1, 2, 2);
+      px(ex - 0.5 + c * 0.9, ey - 0.5 + s * 0.9, '#1a1030');
+    }
+  }
+}
+
 function drawPlayer(p) {
   const st = STYLE[p.i];
   const x = Math.round(p.x), y = Math.round(p.y) + Math.round(Math.sin(globalTime * 4 + p.bob));
   const blink = p.invuln > 0 && Math.floor(p.invuln * 14) % 2 === 0;
-  const behind = p.fy < -0.3;
-  const facing = Math.atan2(p.fy, p.fx);
   if (!p.dead) drawGlow(x, y, st.body, 22 + Math.sin(globalTime * 3 + p.bob) * 3, 0.45);
   p.trail.forEach((t, k) => {
     ctx.globalAlpha = 0.15 + 0.07 * k;
-    ctx.drawImage(ghostTint[p.i], Math.round(t.x) - 7, Math.round(t.y) - 9);
+    disk(t.x, t.y, 6, st.light);
   });
+  ctx.globalAlpha = p.dead ? 0.7 : 1;
+  if (!blink && p.tail) drawGhostTopDown(p, x, y);
   ctx.globalAlpha = 1;
-  if (!p.swing && !p.dead && behind) drawBlade(x, y, facing, 9, 17);
-  if (!blink) {
-    ctx.save();
-    ctx.globalAlpha = p.dead ? 0.7 : 0.97;
-    ctx.translate(x - 7, y - 9);
-    drawGhostSprite(p.i, Math.floor(globalTime * 4 + p.i) % 2, Math.round(p.fx), Math.round(p.fy), p.dead);
-    if (p.flash > 0) {
-      ctx.globalAlpha = 1;
-      ctx.drawImage(ghostWhite[p.i], 0, 0);
-    }
-    ctx.restore();
-  }
   if (p.dead) return;
   if (p.swing) drawSwing(p, x, y);
-  else if (!behind) drawBlade(x, y, facing, 9, 17);
+  else drawBlade(x, y, p.ang, 9, 17);
 }
 
 function drawHud() {
-  ctx.fillStyle = '#24161e';
-  ctx.fillRect(0, 0, W, HUD_H);
-  ctx.fillStyle = '#ffc040';
-  ctx.fillRect(0, HUD_H - 1, W, 1);
-  ctx.fillStyle = '#5a3a1a';
-  ctx.fillRect(0, HUD_H, W, 1);
-  for (let x = 6; x < W; x += 24) {
-    px(x, HUD_H + 1, '#3fa82a');
-    px(x + 1, HUD_H + 2, '#7ae03a');
-    px(x + 9, HUD_H + 1, '#7ae03a');
-  }
-  drawText('ROT', 4, 5, 1, STYLE[0].text);
-  drawText('BLAU', W - 4, 5, 1, STYLE[1].text, 'right');
+  drawText('ROT', 3, 4, 1, STYLE[0].text, 'left', '#1a1030');
+  drawText('BLAU', W - 3, 4, 1, STYLE[1].text, 'right', '#1a1030');
   for (let k = 0; k < MAX_LIVES; k++) {
-    ctx.drawImage(k < players[0].lives ? heartFull[0] : heartEmpty, 20 + k * 9, 4);
-    ctx.drawImage(MAX_LIVES - 1 - k < players[1].lives ? heartFull[1] : heartEmpty, W - 67 + k * 9, 4);
+    ctx.drawImage(k < players[0].lives ? heartFull[0] : heartEmpty, 19 + k * 8, 3);
+    ctx.drawImage(MAX_LIVES - 1 - k < players[1].lives ? heartFull[1] : heartEmpty, W - 62 + k * 8, 3);
   }
 }
 
@@ -1800,7 +1940,7 @@ function updatePlay(dt) {
     const count = 1 + (Math.random() < Math.min(0.7, 0.25 + roundTime * 0.01) ? 1 : 0)
       + (Math.random() < Math.min(0.4, roundTime * 0.008) ? 1 : 0);
     for (let k = 0; k < count && objects.length < MAX_OBJECTS; k++) spawnObject();
-    spawnTimer = Math.max(0.4, 1.0 - roundTime * 0.01) * rand(0.7, 1.3);
+    spawnTimer = Math.max(0.45, 1.1 - roundTime * 0.01) * rand(0.7, 1.3);
   }
   for (const p of players) updatePlayer(p, dt);
   separatePlayers();
@@ -1811,9 +1951,17 @@ function updatePlay(dt) {
   updateParticles(dt);
 }
 
-function renderPlayScene() {
-  drawShaft();
+function renderWorld(drawActors) {
+  drawSky();
+  ctx.drawImage(towerCanvas, 0, 0);
+  drawFogBack();
+  drawActors();
+  drawBirds();
+}
+
+function drawPlayActors() {
   for (const o of objects) if (o.phase === 'approach') drawObject(o);
+  drawFogFront();
   for (const o of objects) if (o.phase === 'solid') drawObject(o);
   for (const pr of projectiles) drawProjectile(pr);
   for (const p of players) drawPlayer(p);
@@ -1935,13 +2083,13 @@ function updateCutscene(dt) {
 }
 
 function drawTowerInterior() {
-  ctx.fillStyle = '#2e2230';
+  ctx.fillStyle = '#4a1c2a';
   ctx.fillRect(0, 0, W, H);
   for (let y = 0; y < FLOOR; y += 8) {
     for (let x = ((y / 8) % 2) * 8 - 8; x < W; x += 16) {
-      ctx.fillStyle = '#46364a';
+      ctx.fillStyle = '#7a2c3e';
       ctx.fillRect(x + 1, y + 1, 14, 6);
-      ctx.fillStyle = '#564458';
+      ctx.fillStyle = '#94384c';
       ctx.fillRect(x + 1, y + 1, 14, 1);
     }
   }
@@ -1953,10 +2101,10 @@ function drawTowerInterior() {
     const hw = Math.round(14 + y * 0.15);
     ctx.fillRect(W / 2 - hw, y, hw * 2, 2);
   }
-  ctx.fillStyle = '#22182a';
+  ctx.fillStyle = '#5a7a4a';
   ctx.fillRect(0, 0, 26, FLOOR);
   ctx.fillRect(W - 26, 0, 26, FLOOR);
-  ctx.fillStyle = '#6a5470';
+  ctx.fillStyle = '#9cbe82';
   ctx.fillRect(26, 0, 2, FLOOR);
   ctx.fillRect(W - 28, 0, 2, FLOOR);
   drawHangingVine(27, 0, 110, 1.3, '#ff5ab4');
@@ -1966,19 +2114,19 @@ function drawTowerInterior() {
   drawTorch(38, 70, 1.4, 1);
   drawTorch(W - 38, 70, 1.4, 2);
 
-  ctx.fillStyle = '#5a4850';
+  ctx.fillStyle = '#8a7a7a';
   ctx.fillRect(0, FLOOR, W, H - FLOOR);
-  ctx.fillStyle = '#9a8490';
+  ctx.fillStyle = '#b8a8a8';
   ctx.fillRect(0, FLOOR, W, 1);
-  ctx.fillStyle = '#3e3038';
+  ctx.fillStyle = '#6a5a5a';
   for (let r = 0; FLOOR + r * 7 < H; r++) {
     ctx.fillRect(0, FLOOR + 6 + r * 7, W, 1);
     for (let x = (r % 2) * 10; x < W; x += 20) ctx.fillRect(x, FLOOR + 1 + r * 7, 1, 5);
   }
   if (cs.boom) {
-    ctx.fillStyle = '#2a1e24';
+    ctx.fillStyle = '#4a3a3a';
     ctx.fillRect(W / 2 - 24, FLOOR, 48, 2);
-    ctx.fillStyle = '#140c12';
+    ctx.fillStyle = '#2a1e1e';
     for (const [x, y] of cs.cracks) ctx.fillRect(x, y, 1, 1);
   }
   for (const g of CS_GRASS) {
@@ -2074,10 +2222,8 @@ function renderCutsceneOverlay() {
 
 function renderTitleOverlay() {
   const x0 = W / 2 - textWidth('GHOSTTOWER', 4) / 2;
-  drawGlow(W / 2 - 40, 32, STYLE[0].body, 60, 0.45);
-  drawGlow(W / 2 + 40, 32, STYLE[1].body, 60, 0.45);
-  drawText('GHOST', x0, 22, 4, STYLE[0].text, 'left', '#000000');
-  drawText('TOWER', x0 + 5 * 16, 22, 4, STYLE[1].text, 'left', '#000000');
+  drawText('GHOST', x0, 22, 4, STYLE[0].text, 'left', '#1a1030');
+  drawText('TOWER', x0 + 5 * 16, 22, 4, STYLE[1].text, 'left', '#1a1030');
   ctx.fillStyle = '#ffc040';
   ctx.fillRect(W / 2 - 70, 47, 140, 1);
   ctx.fillRect(W / 2 - 1, 46, 2, 3);
@@ -2085,20 +2231,16 @@ function renderTitleOverlay() {
     const x = W / 2 - 70 + k * 17.5;
     px(x, 48, '#3fa82a');
     px(x + 1, 49, '#7ae03a');
-    if (k % 2 === 0) {
-      const c = FLOWER_COLORS[k % FLOWER_COLORS.length];
-      drawGlow(x + 1, 50, c, 5, 0.6);
-      drawFlower(x + 1, 50, c, true);
-    }
+    if (k % 2 === 0) drawFlower(x + 1, 50, FLOWER_COLORS[k % FLOWER_COLORS.length], true);
   }
-  drawText('GEISTER-DUELL FUER 2 SPIELER', W / 2, 54, 1, '#fff4d8', 'center');
-  drawText('ROT: WASD + LEERTASTE', W / 2, 98, 1, STYLE[0].text, 'center');
-  drawText('BLAU: PFEILTASTEN + ENTER', W / 2, 106, 1, STYLE[1].text, 'center');
-  drawText('WEICHE DEN OBJEKTEN AUS, SOBALD SIE SCHARF WERDEN.', W / 2, 120, 1, '#f0e0b0', 'center');
-  drawText('SCHLAG SIE AN - DIE SPLITTER TREFFEN DEN GEGNER.', W / 2, 128, 1, '#f0e0b0', 'center');
-  drawText('ANGRIFFE BLOCKEN ANGRIFFE UND SPLITTER.', W / 2, 136, 1, '#f0e0b0', 'center');
-  if (Math.floor(globalTime * 2.5) % 2 === 0) drawText('LEERTASTE ODER ENTER ZUM STARTEN', W / 2, 154, 1, '#ffffff', 'center');
-  drawText(Sound.isMuted() ? 'M: MUSIK AN' : 'M: MUSIK AUS', W - 4, H - 8, 1, '#c8b8a0', 'right');
+  drawText('GEISTER-DUELL FUER 2 SPIELER', W / 2, 54, 1, '#ffffff', 'center', '#1a1030');
+  drawText('ROT: WASD + LEERTASTE', W / 2, 96, 1, STYLE[0].text, 'center', '#1a1030');
+  drawText('BLAU: PFEILTASTEN + ENTER', W / 2, 104, 1, STYLE[1].text, 'center', '#1a1030');
+  drawText('WEICH DEN BLOECKEN AUS, WENN SIE AUFTAUCHEN.', W / 2, 116, 1, '#ffffff', 'center', '#1a1030');
+  drawText('SCHLAG SIE AN - DIE SPLITTER TREFFEN DEN GEGNER.', W / 2, 124, 1, '#ffffff', 'center', '#1a1030');
+  drawText('ANGRIFFE BLOCKEN ANGRIFFE UND SPLITTER.', W / 2, 132, 1, '#ffffff', 'center', '#1a1030');
+  if (Math.floor(globalTime * 2.5) % 2 === 0) drawText('LEERTASTE ODER ENTER ZUM STARTEN', W / 2, 146, 1, '#fff27a', 'center', '#1a1030');
+  drawText(Sound.isMuted() ? 'M: MUSIK AN' : 'M: MUSIK AUS', W - 3, H - 7, 1, '#ffffff', 'right', '#1a1030');
 }
 
 // ---------- Main loop ----------
@@ -2107,12 +2249,17 @@ function update(dt) {
   globalTime += dt;
   stateTime += dt;
   updateShake(dt);
-  if (state !== 'cutscene') updateShaft(dt);
+  if (state !== 'cutscene') {
+    updateSky(dt);
+    updateFog(dt);
+  }
   switch (state) {
     case 'title':
+      titleGhosts.forEach(g => animateGhost(g, dt));
       if (anyPressed(START_KEYS)) startRound();
       break;
     case 'countdown': {
+      players.forEach(p => animateGhost(p, dt));
       const n = Math.floor(stateTime / 0.7);
       if (n <= 3 && (stateTime === dt || n !== Math.floor((stateTime - dt) / 0.7))) {
         Sound.sfx(n === 3 ? 'go' : 'beep');
@@ -2127,6 +2274,7 @@ function update(dt) {
       break;
     case 'ko': {
       const sdt = dt * 0.3;
+      players.forEach(p => animateGhost(p, sdt));
       updateObjects(sdt);
       updateProjectiles(sdt);
       updateParticles(sdt);
@@ -2148,14 +2296,9 @@ function render() {
 
   ctx.save();
   applyShake();
-  if (state === 'title') {
-    drawShaft();
-    for (const g of titleGhosts) drawPlayer(g);
-  } else if (state === 'cutscene') {
-    renderCutsceneScene();
-  } else {
-    renderPlayScene();
-  }
+  if (state === 'title') renderWorld(() => titleGhosts.forEach(drawPlayer));
+  else if (state === 'cutscene') renderCutsceneScene();
+  else renderWorld(drawPlayActors);
   ctx.restore();
 
   ctx.drawImage(vignette, 0, 0);
@@ -2167,7 +2310,7 @@ function render() {
       drawHud();
       const n = 3 - Math.floor(stateTime / 0.7);
       drawGlow(W / 2, H / 2, '#ffd070', 50, 0.4);
-      drawText(n > 0 ? String(n) : 'LOS!', W / 2, H / 2 - 15, 6, '#fff4c8', 'center');
+      drawText(n > 0 ? String(n) : 'LOS!', W / 2, H / 2 - 15, 6, '#fff4c8', 'center', '#1a1030');
       break;
     }
     case 'play':
@@ -2176,7 +2319,7 @@ function render() {
     case 'ko':
       drawHud();
       drawGlow(W / 2, H / 2, '#ffffff', 60, 0.4);
-      drawText('K.O.', W / 2, H / 2 - 15, 6, '#ffffff', 'center');
+      drawText('K.O.', W / 2, H / 2 - 15, 6, '#ffffff', 'center', '#1a1030');
       if (stateTime > 1.3) {
         ctx.fillStyle = `rgba(255,255,255,${clamp((stateTime - 1.3) / 0.5, 0, 1)})`;
         ctx.fillRect(0, 0, W, H);
