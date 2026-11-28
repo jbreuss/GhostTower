@@ -578,7 +578,7 @@ function renderTitleOverlay() {
   drawText('GEISTER-DUELL FUER 2 SPIELER', W / 2, 52, 1, '#ffffff', 'center', '#1a1030');
   const py = ACY - 8;
   ctx.fillStyle = 'rgba(26,16,48,0.55)';
-  ctx.fillRect(W / 2 - 112, py, 224, 74);
+  ctx.fillRect(W / 2 - 112, py, 224, 83);
   drawText('ROT: WASD + LEERTASTE', W / 2, py + 5, 1, STYLE[0].text, 'center', '#1a1030');
   drawText('BLAU: PFEILTASTEN + ENTER', W / 2, py + 13, 1, STYLE[1].text, 'center', '#1a1030');
   drawText('WEICH DEN BLOECKEN AUS, WENN SIE AUFTAUCHEN.', W / 2, py + 25, 1, '#ffffff', 'center', '#1a1030');
@@ -586,6 +586,7 @@ function renderTitleOverlay() {
   drawText('ANGRIFFE BLOCKEN ANGRIFFE UND SPLITTER.', W / 2, py + 41, 1, '#ffffff', 'center', '#1a1030');
   drawText('1: GEGEN KI      2: ZWEI SPIELER', W / 2, py + 55, 1, '#fff27a', 'center', '#1a1030');
   drawText('3: ONLINE ERSTELLEN      4: ONLINE BEITRETEN', W / 2, py + 64, 1, '#fff27a', 'center', '#1a1030');
+  drawText(`KI-STUFE: ${AI_LEVELS[aiLevel].name} - TASTE K`, W / 2, py + 73, 1, '#c8e8ff', 'center', '#1a1030');
   drawText(`MUSIK ${Sound.isMuted() ? 'AUS' : 'AN'} - TASTE M`, W - 3, H - 7, 1, '#ffffff', 'right', '#1a1030');
 }
 
@@ -607,6 +608,7 @@ function update(dt) {
   switch (state) {
     case 'title':
       titleGhosts.forEach(g => animateGhost(g, dt));
+      if (pressed.has('KeyK')) aiLevel = (aiLevel + 1) % AI_LEVELS.length;
       if (anyPressed(['Digit1', 'Numpad1'])) soloMode = true;
       if (anyPressed(['Digit2', 'Numpad2'])) soloMode = false;
       if (anyPressed(['Digit1', 'Numpad1', 'Digit2', 'Numpad2', ...START_KEYS])) startRound();

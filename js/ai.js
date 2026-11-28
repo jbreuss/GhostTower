@@ -2,18 +2,25 @@
 
 // ---------- Computer opponent ----------
 
-const AI_THINK_MIN = 0.08, AI_THINK_MAX = 0.16;
 const AI_DODGE_LOOKAHEAD = 70, AI_DODGE_WIDTH = 12;
 
+/** `notice`: chance to see a threat per decision; `aggro`: scales attack chances; `dangerAt`: approach progress at which falling blocks are avoided. */
+const AI_LEVELS = [
+  { name: 'LEICHT', think: [0.26, 0.4], notice: 0.45, aggro: 0.35, block: 0.15, shotTravel: 60, dangerAt: 0.6 },
+  { name: 'MITTEL', think: [0.15, 0.26], notice: 0.75, aggro: 0.6, block: 0.35, shotTravel: 110, dangerAt: 0.45 },
+  { name: 'SCHWER', think: [0.08, 0.16], notice: 1, aggro: 1, block: 0.6, shotTravel: 160, dangerAt: 0.35 },
+];
+let aiLevel = 1;
+
 function makeAI() {
-  return { input: { ix: 0, iy: 0, attack: false }, think: 0, side: Math.random() < 0.5 ? 1 : -1 };
+  return { input: { ix: 0, iy: 0, attack: false }, think: 0, side: Math.random() < 0.5 ? 1 : -1, level: AI_LEVELS[aiLevel] };
 }
 
-const AI_MELEE_RANGE = 45, AI_SHOT_MAX_TRAVEL = 160, AI_SHOT_MIN_TIME = 0.8;
+const AI_MELEE_RANGE = 45, AI_SHOT_MIN_TIME = 0.8;
 
 /** Chooses an unused solid object and the spot behind it from which a swing sends its splinters at the foe. */
 function pickSplinterShot(ai, p, foe) {
-  let best = null, bestCost = AI_SHOT_MAX_TRAVEL;
+  let best = null, bestCost = ai.level.shotTravel;
   for (const o of objects) {
     if (o.phase !== 'solid' || o.splintered || o.special?.kind === 'pull') continue;
     if (o.approach + o.solidTime - o.t < AI_SHOT_MIN_TIME) continue;
@@ -40,11 +47,11 @@ function aiAttack(ai, dx, dy) {
 }
 
 function updateAI(p, dt) {
-  const ai = p.ai, inp = ai.input, foe = players[1 - p.i];
+  const ai = p.ai, L = ai.level, inp = ai.input, foe = players[1 - p.i];
   inp.attack = false;
   ai.think -= dt;
   if (ai.think > 0) return;
-  ai.think = rand(AI_THINK_MIN, AI_THINK_MAX);
+  ai.think = rand(...L.think);
   if (Math.random() < 0.05) ai.side *= -1;
 
   let mx = 0, my = 0;
@@ -63,7 +70,7 @@ function updateAI(p, dt) {
       }
       continue;
     }
-    if (o.t / o.approach < 0.35) continue;
+    if (o.t / o.approach < L.dangerAt || Math.random() > L.notice) continue;
     const [hx, hy] = objHalf(o), reach = Math.max(hx, hy) + PLAYER_R + 6;
     if (d < reach) {
       mx += dx / d * 3;
@@ -75,8 +82,8 @@ function updateAI(p, dt) {
     if (pr.owner === p.i) continue;
     const sp = Math.hypot(pr.vx, pr.vy) || 1, ux = pr.vx / sp, uy = pr.vy / sp;
     const rx = p.x - pr.x, ry = p.y - pr.y, along = rx * ux + ry * uy, perp = -rx * uy + ry * ux;
-    if (along < 0 || along > AI_DODGE_LOOKAHEAD || Math.abs(perp) > AI_DODGE_WIDTH) continue;
-    if (along < 22 && p.cooldown <= 0 && Math.random() < 0.6) {
+    if (along < 0 || along > AI_DODGE_LOOKAHEAD || Math.abs(perp) > AI_DODGE_WIDTH || Math.random() > L.notice) continue;
+    if (along < 22 && p.cooldown <= 0 && Math.random() < L.block) {
       aiAttack(ai, -ux, -uy);
       return;
     }
@@ -88,14 +95,14 @@ function updateAI(p, dt) {
   if (!foe.dead) {
     const dx = foe.x - p.x, dy = foe.y - p.y, d = Math.hypot(dx, dy) || 1;
     if (p.cooldown <= 0) {
-      if (foe.swing && d < SWORD_R * 1.6 && Math.random() < 0.5) return aiAttack(ai, dx, dy);
-      if (d < SWORD_R + 3 && Math.random() < 0.7) return aiAttack(ai, dx, dy);
+      if (foe.swing && d < SWORD_R * 1.6 && Math.random() < 0.5 * L.aggro) return aiAttack(ai, dx, dy);
+      if (d < SWORD_R + 3 && Math.random() < 0.7 * L.aggro) return aiAttack(ai, dx, dy);
     }
     const shot = d > AI_MELEE_RANGE ? pickSplinterShot(ai, p, foe) : null;
     if (shot) {
       const cp = closestPoint(shot.o, p.x, p.y), cx = cp.x - p.x, cy = cp.y - p.y;
       const aimed = angDiff(Math.atan2(cy, cx), Math.atan2(foe.y - cp.y, foe.x - cp.x)) < 1.2;
-      if (p.cooldown <= 0 && Math.hypot(cx, cy) < SWORD_R - 4 && aimed) return aiAttack(ai, cx, cy);
+      if (p.cooldown <= 0 && Math.hypot(cx, cy) < SWORD_R - 4 && aimed && Math.random() < L.aggro) return aiAttack(ai, cx, cy);
       const tx = shot.x - p.x, ty = shot.y - p.y, td = Math.hypot(tx, ty) || 1;
       mx += tx / td * 1.5;
       my += ty / td * 1.5;
