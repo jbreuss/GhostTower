@@ -3,9 +3,9 @@
 // ---------- Cutscene ----------
 
 const CS_WALL = 56;
-const WIN_Y0 = 30, WIN_Y1 = 160, WIN_HALF = 34, WIN_ARCH = WIN_Y0 + WIN_HALF, TRANSOM = 104;
-const CS_WINDOWS = [W / 2 - 100, W / 2, W / 2 + 100];
-const LAND_Y = 34;
+const WIN_Y0 = 40, WIN_Y1 = 200, WIN_HALF = 40, WIN_ARCH = WIN_Y0 + WIN_HALF, TRANSOM = 130;
+const CS_WINDOWS = [W / 2 - 120, W / 2, W / 2 + 120];
+const LAND_Y = 74;
 
 const HERO_ROWS = [
   '......OOOO......',
@@ -319,8 +319,8 @@ function drawTowerInterior() {
   for (const c of csClouds) ctx.drawImage(c.sprite, Math.round(c.x), Math.round(c.y));
   ctx.drawImage(csInterior, 0, 0);
   drawLightShafts();
-  drawBanner(W / 2 - 50, 0, 16, 50, STYLE[0].body);
-  drawBanner(W / 2 + 50, 0, 16, 50, STYLE[1].body);
+  drawBanner(W / 2 - 60, 0, 18, 60, STYLE[0].body);
+  drawBanner(W / 2 + 60, 0, 18, 60, STYLE[1].body);
   for (const v of CS_VINES) drawHangingVine(v.x, 0, v.len, v.seed, v.flower);
   drawHangingVine(CS_WALL - 3, 0, 120, 1.3, '#ff5ab4');
   drawHangingVine(W - CS_WALL + 2, 0, 105, 4.1, '#5af0ff');

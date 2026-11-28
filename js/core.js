@@ -1,6 +1,6 @@
 'use strict';
 
-const W = 480, H = 270;
+const W = 576, H = 324;
 const PLAYER_R = 5;
 const MAX_LIVES = 5;
 const MAX_SPEED = 88;
@@ -15,12 +15,12 @@ const SWING_COOLDOWN = 0.42;
 const INVULN_TIME = 1.1;
 const PASS_TIME = 0.35;
 const MAX_OBJECTS = 9;
-const PROJECTILE_HOMING = 1.6;
+const PROJECTILE_HOMING = 0.9;
 const FALL_SPEED = 1.0;
 const FLOOR = H - 34;
 const START_KEYS = ['Space', 'Enter', 'NumpadEnter'];
 
-const TOWER_SIZE = 262, ROOF = 18, FACE = 40, TOWER_CHAMFER = 0.66;
+const TOWER_SIZE = 316, ROOF = 18, FACE = 40, TOWER_CHAMFER = 0.66;
 const ACX = W / 2, ACY = H / 2;
 const R_OUT = TOWER_SIZE / 2, R_IN = R_OUT - ROOF, R_ARENA = R_IN - FACE;
 const AHW = R_ARENA, AHH = R_ARENA;

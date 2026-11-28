@@ -5,7 +5,7 @@
 let state = 'title', stateTime = 0, globalTime = 0;
 let players = [], objects = [], projectiles = [], particles = [], waves = [];
 let roundTime = 0, spawnTimer = 0, hitstop = 0;
-let koLoser = null, cs = null, deathFx = null;
+let koLoser = null, cs = null, deathFx = null, soloMode = false;
 
 function makePlayer(i) {
   return {
@@ -53,6 +53,7 @@ function setState(s) {
 
 function startRound() {
   players = [makePlayer(0), makePlayer(1)];
+  players[1].ai = soloMode ? makeAI() : null;
   objects = [];
   projectiles = [];
   particles = [];
@@ -172,10 +173,20 @@ function swingAngle(s) {
   return s.angle - SWORD_ARC + 2 * SWORD_ARC * (1 - (1 - prog) ** 2);
 }
 
+function readInput(p) {
+  if (p.ai) return p.ai.input;
+  const sets = soloMode ? CONTROLS : [CONTROLS[p.i]];
+  let ix = 0, iy = 0;
+  for (const c of sets) {
+    ix += (keys.has(c.right) ? 1 : 0) - (keys.has(c.left) ? 1 : 0);
+    iy += (keys.has(c.down) ? 1 : 0) - (keys.has(c.up) ? 1 : 0);
+  }
+  return { ix: clamp(ix, -1, 1), iy: clamp(iy, -1, 1), attack: sets.some(c => anyPressed(c.attack)) };
+}
+
 function updatePlayer(p, dt) {
-  const c = CONTROLS[p.i];
-  let ix = (keys.has(c.right) ? 1 : 0) - (keys.has(c.left) ? 1 : 0);
-  let iy = (keys.has(c.down) ? 1 : 0) - (keys.has(c.up) ? 1 : 0);
+  const input = readInput(p);
+  let ix = input.ix, iy = input.iy;
   const len = Math.hypot(ix, iy);
   if (len) {
     ix /= len;
@@ -200,7 +211,7 @@ function updatePlayer(p, dt) {
     p.swing.t += dt;
     if (p.swing.t >= SWING_TIME) p.swing = null;
   }
-  if (p.cooldown <= 0 && anyPressed(c.attack)) {
+  if (p.cooldown <= 0 && input.attack) {
     p.swing = { t: 0, angle: Math.atan2(p.fy, p.fx), hitPlayer: false, clashed: false };
     p.cooldown = SWING_COOLDOWN;
     addShake(0.08, p.fx * 1.5, p.fy * 1.5);
@@ -292,8 +303,8 @@ function splinter(o, cp, p) {
   const toEnemy = Math.atan2(q.y - cp.y, q.x - cp.x);
   const base = angDiff(hitDir, toEnemy) < Math.PI / 2 ? toEnemy : hitDir;
   for (let k = 0; k < 4; k++) {
-    const a = base + (k - 1.5) * 0.12 + rand(-0.03, 0.03), s = rand(140, 170);
-    projectiles.push({ x: cp.x, y: cp.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, owner: p.i, life: 1.8, color: o.chip });
+    const a = base + (k - 1.5) * 0.12 + rand(-0.03, 0.03), s = rand(80, 95);
+    projectiles.push({ x: cp.x, y: cp.y, vx: Math.cos(a) * s, vy: Math.sin(a) * s, owner: p.i, life: 3.2, color: o.chip });
   }
   for (let k = 0; k < 18; k++) {
     const a = base + rand(-1.3, 1.3), s = rand(40, 150);
@@ -443,11 +454,12 @@ function drawPlayer(p) {
 }
 
 function drawHud() {
+  const blue = soloMode ? 'BLAU (KI)' : 'BLAU', blueX = W - 3 - textWidth(blue, 1) - 4 - MAX_LIVES * 9;
   drawText('ROT', 3, 4, 1, STYLE[0].text, 'left', '#1a1030');
-  drawText('BLAU', W - 3, 4, 1, STYLE[1].text, 'right', '#1a1030');
+  drawText(blue, W - 3, 4, 1, STYLE[1].text, 'right', '#1a1030');
   for (let k = 0; k < MAX_LIVES; k++) {
     ctx.drawImage(k < players[0].lives ? heartFull[0] : heartEmpty, 18 + k * 9, 2);
-    ctx.drawImage(MAX_LIVES - 1 - k < players[1].lives ? heartFull[1] : heartEmpty, W - 66 + k * 9, 2);
+    ctx.drawImage(MAX_LIVES - 1 - k < players[1].lives ? heartFull[1] : heartEmpty, blueX + k * 9, 2);
   }
 }
 
@@ -466,6 +478,7 @@ function updatePlay(dt) {
     for (let k = 0; k < count && objects.length < MAX_OBJECTS; k++) spawnObject();
     spawnTimer = Math.max(0.45, 1.1 - roundTime * 0.01) * rand(0.7, 1.3);
   }
+  for (const p of players) if (p.ai) updateAI(p, dt);
   for (const p of players) updatePlayer(p, dt);
   separatePlayers();
   updateObjects(dt);
@@ -562,7 +575,7 @@ function renderTitleOverlay() {
   drawText('WEICH DEN BLOECKEN AUS, WENN SIE AUFTAUCHEN.', W / 2, py + 25, 1, '#ffffff', 'center', '#1a1030');
   drawText('SCHLAG SIE AN - DIE SPLITTER TREFFEN DEN GEGNER.', W / 2, py + 33, 1, '#ffffff', 'center', '#1a1030');
   drawText('ANGRIFFE BLOCKEN ANGRIFFE UND SPLITTER.', W / 2, py + 41, 1, '#ffffff', 'center', '#1a1030');
-  if (Math.floor(globalTime * 2.5) % 2 === 0) drawText('LEERTASTE ODER ENTER ZUM STARTEN', W / 2, py + 55, 1, '#fff27a', 'center', '#1a1030');
+  if (Math.floor(globalTime * 2.5) % 2 === 0) drawText('TASTE 1: GEGEN KI   -   TASTE 2: ZWEI SPIELER', W / 2, py + 55, 1, '#fff27a', 'center', '#1a1030');
   drawText(`MUSIK ${Sound.isMuted() ? 'AUS' : 'AN'} - TASTE M`, W - 3, H - 7, 1, '#ffffff', 'right', '#1a1030');
 }
 
@@ -579,7 +592,9 @@ function update(dt) {
   switch (state) {
     case 'title':
       titleGhosts.forEach(g => animateGhost(g, dt));
-      if (anyPressed(START_KEYS)) startRound();
+      if (anyPressed(['Digit1', 'Numpad1'])) soloMode = true;
+      if (anyPressed(['Digit2', 'Numpad2'])) soloMode = false;
+      if (anyPressed(['Digit1', 'Numpad1', 'Digit2', 'Numpad2', ...START_KEYS])) startRound();
       break;
     case 'countdown': {
       players.forEach(p => animateGhost(p, dt));
