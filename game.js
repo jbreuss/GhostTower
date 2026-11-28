@@ -98,6 +98,7 @@ function mixHex(a, b, t) {
 const Sound = (() => {
   const VOLUME = 0.5;
   const EIGHTH = 60 / 84 / 2;
+  const MUSIC_GAIN = 2.5;
   const NOTE = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
   const midi = n => {
     const m = /^([A-G])(#?)(\d)$/.exec(n);
@@ -144,7 +145,7 @@ const Sound = (() => {
       master.gain.value = VOLUME;
       master.connect(ac.destination);
       musicBus = ac.createGain();
-      musicBus.gain.value = muted ? 0 : 1;
+      musicBus.gain.value = muted ? 0 : MUSIC_GAIN;
       musicBus.connect(master);
       sfxBus = ac.createGain();
       sfxBus.connect(master);
@@ -356,7 +357,7 @@ const Sound = (() => {
   function toggleMute() {
     muted = !muted;
     try { localStorage.setItem('ghosttower-muted', muted ? '1' : '0'); } catch { }
-    if (musicBus) musicBus.gain.setTargetAtTime(muted ? 0 : 1, ac.currentTime, 0.05);
+    if (musicBus) musicBus.gain.setTargetAtTime(muted ? 0 : MUSIC_GAIN, ac.currentTime, 0.05);
   }
 
   const SFX = {
