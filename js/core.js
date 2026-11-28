@@ -1,6 +1,6 @@
 'use strict';
 
-const W = 384, H = 216;
+const W = 480, H = 270;
 const PLAYER_R = 5;
 const MAX_LIVES = 5;
 const MAX_SPEED = 88;
@@ -20,13 +20,10 @@ const FALL_SPEED = 1.0;
 const FLOOR = H - 34;
 const START_KEYS = ['Space', 'Enter', 'NumpadEnter'];
 
-const TOWER_SIZE = 206;
-const TOWER = { x0: (W - TOWER_SIZE) / 2, y0: (H - TOWER_SIZE) / 2, x1: (W + TOWER_SIZE) / 2, y1: (H + TOWER_SIZE) / 2 };
-const CROWN = 9, FACE = 22;
-const INNER = { x0: TOWER.x0 + CROWN, y0: TOWER.y0 + CROWN, x1: TOWER.x1 - CROWN, y1: TOWER.y1 - CROWN };
-const ARENA = { x0: INNER.x0 + FACE, y0: INNER.y0 + FACE, x1: INNER.x1 - FACE, y1: INNER.y1 - FACE };
-const ACX = (ARENA.x0 + ARENA.x1) / 2, ACY = (ARENA.y0 + ARENA.y1) / 2;
-const AHW = (ARENA.x1 - ARENA.x0) / 2, AHH = (ARENA.y1 - ARENA.y0) / 2;
+const TOWER_SIZE = 262, ROOF = 18, FACE = 40, TOWER_CHAMFER = 0.66;
+const ACX = W / 2, ACY = H / 2;
+const R_OUT = TOWER_SIZE / 2, R_IN = R_OUT - ROOF, R_ARENA = R_IN - FACE;
+const AHW = R_ARENA, AHH = R_ARENA;
 const FOG = '#f6d2e2';
 const EFFECT_SHADOW = '#1a0a18';
 
@@ -40,8 +37,8 @@ const CONTROLS = [
 ];
 
 const STYLE = [
-  { name: 'ROT', body: '#e8343c', light: '#ffc0b0', dark: '#7a1420', edge: '#ff8a3a', text: '#ff7a84' },
-  { name: 'BLAU', body: '#2e7cf0', light: '#c0e8ff', dark: '#14306a', edge: '#5ae8ff', text: '#7ab8ff' },
+  { name: 'ROT', body: '#e8343c', light: '#ffc0b0', dark: '#7a1420', edge: '#ff8a3a', rim: '#ff8a7a', glow: '#ff4a5a', text: '#ff7a84' },
+  { name: 'BLAU', body: '#2e7cf0', light: '#c0e8ff', dark: '#14306a', edge: '#5ae8ff', rim: '#7ab8ff', glow: '#4a9aff', text: '#7ab8ff' },
 ];
 
 const LEAF_COLORS = ['#3fa82a', '#7ae03a', '#c8ff6a', '#2a7a22'];
@@ -68,6 +65,25 @@ const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
 const lerp = (a, b, t) => a + (b - a) * t;
 const angDiff = (a, b) => Math.abs(Math.atan2(Math.sin(a - b), Math.cos(a - b)));
 const easeOutBack = k => 1 + 2.70158 * (k - 1) ** 3 + 1.70158 * (k - 1) ** 2;
+
+/** Distance measure whose level sets are the tower's chamfered octagon. */
+const towerMetric = (dx, dy) => Math.max(Math.abs(dx), Math.abs(dy), (Math.abs(dx) + Math.abs(dy)) * TOWER_CHAMFER);
+
+function towerNormal(dx, dy) {
+  const ax = Math.abs(dx), ay = Math.abs(dy);
+  if ((ax + ay) * TOWER_CHAMFER >= Math.max(ax, ay)) return [Math.sign(dx) / Math.SQRT2, Math.sign(dy) / Math.SQRT2];
+  return ax >= ay ? [Math.sign(dx), 0] : [0, Math.sign(dy)];
+}
+
+function clampToShape(x, y, lim) {
+  let dx = clamp(x - ACX, -lim, lim), dy = clamp(y - ACY, -lim, lim);
+  const excess = Math.abs(dx) + Math.abs(dy) - lim / TOWER_CHAMFER;
+  if (excess > 0) {
+    dx -= Math.sign(dx) * excess / 2;
+    dy -= Math.sign(dy) * excess / 2;
+  }
+  return [ACX + dx, ACY + dy];
+}
 
 function seeded(seed) {
   let s = (seed >>> 0) || 1;

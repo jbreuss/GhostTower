@@ -3,8 +3,9 @@
 // ---------- Cutscene ----------
 
 const CS_WALL = 56;
-const WIN_Y0 = 24, WIN_Y1 = 128, WIN_HALF = 28, WIN_ARCH = WIN_Y0 + WIN_HALF, TRANSOM = 82;
-const CS_WINDOWS = [W / 2 - 80, W / 2, W / 2 + 80];
+const WIN_Y0 = 30, WIN_Y1 = 160, WIN_HALF = 34, WIN_ARCH = WIN_Y0 + WIN_HALF, TRANSOM = 104;
+const CS_WINDOWS = [W / 2 - 100, W / 2, W / 2 + 100];
+const LAND_Y = 34;
 
 const HERO_ROWS = [
   '......OOOO......',
@@ -64,12 +65,12 @@ function drawHero(i, dead) {
 
 const csLandscape = (() => {
   const c = createCanvas(W, H), g = c.getContext('2d'), rnd = seeded(777);
-  const grd = g.createLinearGradient(0, 0, 0, 130);
+  const grd = g.createLinearGradient(0, 0, 0, 130 + LAND_Y);
   grd.addColorStop(0, '#4aa8ec');
   grd.addColorStop(1, '#d8f0ff');
   g.fillStyle = grd;
   g.fillRect(0, 0, W, H);
-  const sunX = Math.round(W * 0.66), sunY = 46;
+  const sunX = Math.round(W * 0.66), sunY = 46 + LAND_Y;
   for (let y = -9; y <= 9; y++) {
     for (let x = -9; x <= 9; x++) {
       const d = Math.hypot(x, y);
@@ -86,14 +87,14 @@ const csLandscape = (() => {
       if (top) top(x, y, falling);
     }
   };
-  const far = x => 96 - Math.abs(Math.sin(x * 0.028 + 1.3)) ** 1.6 * 30 - Math.abs(Math.sin(x * 0.071 + 0.4)) * 9;
-  const mid = x => 104 - Math.abs(Math.sin(x * 0.045 + 2.1)) ** 1.3 * 18 - Math.sin(x * 0.13) * 3;
-  const hill = x => 112 - Math.sin(x * 0.022 + 0.7) * 6 - Math.sin(x * 0.07 + 1) * 3 - 6;
-  const meadow = x => 120 - Math.sin(x * 0.04 + 2) * 2;
+  const far = x => LAND_Y + 96 - Math.abs(Math.sin(x * 0.028 + 1.3)) ** 1.6 * 30 - Math.abs(Math.sin(x * 0.071 + 0.4)) * 9;
+  const mid = x => LAND_Y + 104 - Math.abs(Math.sin(x * 0.045 + 2.1)) ** 1.3 * 18 - Math.sin(x * 0.13) * 3;
+  const hill = x => LAND_Y + 112 - Math.sin(x * 0.022 + 0.7) * 6 - Math.sin(x * 0.07 + 1) * 3 - 6;
+  const meadow = x => LAND_Y + 120 - Math.sin(x * 0.04 + 2) * 2;
   layer(far, f => f ? '#7a8ad2' : '#9aaae6', (x, y, f) => {
-    if (y >= 78) return;
+    if (y >= 78 + LAND_Y) return;
     g.fillStyle = f ? '#d8e0f4' : '#ffffff';
-    g.fillRect(x, y, 1, Math.round((78 - y) * 0.5) + 1);
+    g.fillRect(x, y, 1, Math.round((78 + LAND_Y - y) * 0.5) + 1);
   });
   layer(mid, f => f ? '#5a78c0' : '#6a8ad0');
   layer(hill, f => f ? '#3e9a4c' : '#4fb058', (x, y) => {
@@ -117,7 +118,7 @@ const csLandscape = (() => {
     g.fillRect(x, y, 1, 1);
   });
   for (let k = 0; k < 220; k++) {
-    const x = Math.floor(rnd() * W), y = Math.floor(lerp(meadow(x) + 2, 130, rnd()));
+    const x = Math.floor(rnd() * W), y = Math.floor(lerp(meadow(x) + 2, WIN_Y1 + 2, rnd()));
     g.fillStyle = rnd() < 0.35 ? FLOWER_COLORS[Math.floor(rnd() * FLOWER_COLORS.length)] : '#4aa83e';
     g.fillRect(x, y, 1, 1);
   }
@@ -318,8 +319,8 @@ function drawTowerInterior() {
   for (const c of csClouds) ctx.drawImage(c.sprite, Math.round(c.x), Math.round(c.y));
   ctx.drawImage(csInterior, 0, 0);
   drawLightShafts();
-  drawBanner(W / 2 - 40, 0, 16, 44, STYLE[0].body);
-  drawBanner(W / 2 + 40, 0, 16, 44, STYLE[1].body);
+  drawBanner(W / 2 - 50, 0, 16, 50, STYLE[0].body);
+  drawBanner(W / 2 + 50, 0, 16, 50, STYLE[1].body);
   for (const v of CS_VINES) drawHangingVine(v.x, 0, v.len, v.seed, v.flower);
   drawHangingVine(CS_WALL - 3, 0, 120, 1.3, '#ff5ab4');
   drawHangingVine(W - CS_WALL + 2, 0, 105, 4.1, '#5af0ff');

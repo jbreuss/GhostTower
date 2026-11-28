@@ -16,9 +16,9 @@ function makePlayer(i) {
   };
 }
 
-const TAIL_RADII = [1.5, 1.2, 1, 0.8];
-const TAIL_GAP = 1.8;
-const TAIL_ANCHOR = 8;
+const TAIL_RADII = Array.from({ length: 7 }, (_, k) => lerp(4.5, 1.5, k / 6));
+const TAIL_GAP = 2.2;
+const TAIL_ANCHOR = 4;
 
 function animateGhost(p, dt) {
   const target = Math.atan2(p.fy, p.fx);
@@ -43,7 +43,7 @@ function animateGhost(p, dt) {
 const titleGhosts = [makePlayer(0), makePlayer(1)];
 titleGhosts[0].x = ACX - 32;
 titleGhosts[1].x = ACX + 32;
-titleGhosts.forEach(g => { g.y = 78; });
+titleGhosts.forEach(g => { g.y = ACY - 38; });
 
 function setState(s) {
   state = s;
@@ -164,8 +164,7 @@ function drawWaves() {
 // ---------- Players & combat ----------
 
 function clampToArena(p) {
-  p.x = clamp(p.x, ARENA.x0 + 6, ARENA.x1 - 6);
-  p.y = clamp(p.y, ARENA.y0 + 8, ARENA.y1 - 6);
+  [p.x, p.y] = clampToShape(p.x, p.y, R_ARENA - 7);
 }
 
 function swingAngle(s) {
@@ -202,7 +201,7 @@ function updatePlayer(p, dt) {
     if (p.swing.t >= SWING_TIME) p.swing = null;
   }
   if (p.cooldown <= 0 && anyPressed(c.attack)) {
-    p.swing = { t: 0, angle: Math.atan2(p.fy, p.fx), hitPlayer: false, hitObjects: new Set(), clashed: false };
+    p.swing = { t: 0, angle: Math.atan2(p.fy, p.fx), hitPlayer: false, clashed: false };
     p.cooldown = SWING_COOLDOWN;
     addShake(0.08, p.fx * 1.5, p.fy * 1.5);
     Sound.sfx('swing');
@@ -262,7 +261,7 @@ function hurt(p, fromX, fromY) {
     p.dead = true;
     p.swing = null;
     koLoser = p;
-    deathFx = makeDeathFx(p, dx / d, dy / d);
+    deathFx = makeDeathFx(p);
     burst(p.x, p.y, cols, 70, 220);
     flashGlow(p.x, p.y, '#ffffff', 10, 0.3);
     addWave(p.x, p.y, '#ffffff', 90, 0.6);
@@ -327,10 +326,10 @@ function resolveCombat() {
       hurt(q, p.x, p.y);
     }
     for (const o of objects) {
-      if (o.phase !== 'solid' || p.swing.hitObjects.has(o)) continue;
+      if (o.phase !== 'solid' || o.splintered) continue;
       const cp = closestPoint(o, p.x, p.y);
       if (inSwing(p, cp.x, cp.y)) {
-        p.swing.hitObjects.add(o);
+        o.splintered = true;
         splinter(o, cp, p);
       }
     }
@@ -412,26 +411,29 @@ function disk(x, y, r, color) {
   }
 }
 
-const HIT_RING_COLORS = ['#ff3a4a', '#e03080', '#b030c8', '#7a2ad8', '#4a2ac8'];
-const HIT_RING_LIFE = 0.75, HIT_RING_RADIUS = 80;
+const HIT_RAY_COLORS = ['#6a3ae0', '#d040b0', '#a050f0', '#8a2ad0'];
+const HIT_WAVE_LIFE = 0.8, HIT_WAVE_RADIUS = 60, HIT_RAYS = 36;
 
 function drawBubble(p, x, y) {
-  const t = (INVULN_TIME - p.invuln) / HIT_RING_LIFE;
+  const t = (INVULN_TIME - p.invuln) / HIT_WAVE_LIFE;
   if (t >= 1) return;
-  const r = lerp(3, HIT_RING_RADIUS, 1 - (1 - t) ** 3);
+  const R = lerp(6, HIT_WAVE_RADIUS, 1 - (1 - t) ** 2.5);
   ctx.globalAlpha = 1 - t * t;
-  for (let a = 0; a < Math.PI * 2; a += 0.8 / r) px(x + Math.cos(a) * (r + 1), y + Math.sin(a) * (r + 1), EFFECT_SHADOW);
-  HIT_RING_COLORS.forEach((col, k) => {
-    for (const rr of [r - k * 2, r - k * 2 - 1]) {
-      if (rr < 1) continue;
-      for (let a = 0; a < Math.PI * 2; a += 0.8 / rr) px(x + Math.cos(a) * rr, y + Math.sin(a) * rr, col);
-    }
-  });
+  for (let n = 0; n < HIT_RAYS; n++) {
+    const a = n / HIT_RAYS * Math.PI * 2 + (n % 3) * 0.05, r0 = R * (0.15 + (n % 4) * 0.08);
+    pixelLine(x + Math.cos(a) * r0, y + Math.sin(a) * r0, x + Math.cos(a) * R, y + Math.sin(a) * R, HIT_RAY_COLORS[n % 4]);
+  }
+  for (const [rr, col] of [[R, '#7a2ad8'], [R + 1, '#d050c0'], [R + 2, EFFECT_SHADOW]]) {
+    for (let a = 0; a < Math.PI * 2; a += 0.6 / rr) px(x + Math.cos(a) * rr, y + Math.sin(a) * rr, col);
+  }
   ctx.globalAlpha = 1;
+  drawGlow(x, y, '#ffffff', R * 0.6, (1 - t) * 0.8);
 }
 
 function drawPlayer(p) {
+  if (p.dead && deathFx) return;
   const x = Math.round(p.x), y = Math.round(p.y) + Math.round(Math.sin(globalTime * 4 + p.bob));
+  if (!p.dead) drawGlow(x, y, STYLE[p.i].glow, 20, 0.6);
   if (p.invuln > 0 && !p.dead) drawBubble(p, x, y);
   if (p.tail) {
     const ox = x - p.x, oy = y - p.y;
@@ -444,8 +446,8 @@ function drawHud() {
   drawText('ROT', 3, 4, 1, STYLE[0].text, 'left', '#1a1030');
   drawText('BLAU', W - 3, 4, 1, STYLE[1].text, 'right', '#1a1030');
   for (let k = 0; k < MAX_LIVES; k++) {
-    ctx.drawImage(k < players[0].lives ? heartFull[0] : heartEmpty, 19 + k * 8, 3);
-    ctx.drawImage(MAX_LIVES - 1 - k < players[1].lives ? heartFull[1] : heartEmpty, W - 62 + k * 8, 3);
+    ctx.drawImage(k < players[0].lives ? heartFull[0] : heartEmpty, 18 + k * 9, 2);
+    ctx.drawImage(MAX_LIVES - 1 - k < players[1].lives ? heartFull[1] : heartEmpty, W - 66 + k * 9, 2);
   }
 }
 
@@ -475,8 +477,7 @@ function updatePlay(dt) {
 
 function renderWorld(drawActors) {
   drawSky();
-  ctx.fillStyle = 'rgba(20,40,90,0.28)';
-  ctx.fillRect(TOWER.x0 + 7, TOWER.y0 + 7, TOWER_SIZE, TOWER_SIZE);
+  ctx.drawImage(towerShadow, 8, 8);
   renderWalls();
   ctx.drawImage(towerCanvas, 0, 0);
   drawFogBack();
@@ -496,31 +497,45 @@ function drawPlayActors() {
   drawDeathFx();
 }
 
-function makeDeathFx(p, dx, dy) {
-  const ang = Math.hypot(dx, dy) > 0.1 ? Math.atan2(dy, dx) : -0.6;
+const DEATH_SUCK = 0.5, DEATH_BLAST = 0.7, DEATH_INK = '#0a0608';
+
+function makeDeathFx(p) {
   return {
-    x: p.x, y: p.y, ang, i: p.i, t: 0,
-    streaks: Array.from({ length: 22 }, (_, k) => ({
-      off: rand(-16, 16), len: rand(50, 150), shift: rand(-20, 20), w: pick([1, 2, 2, 3, 4]), black: k % 3 !== 0,
-    })),
+    x: p.x, y: p.y, i: p.i, t: 0,
+    tendrils: Array.from({ length: 14 }, (_, k) => ({ a: k / 14 * Math.PI * 2 + rand(-0.2, 0.2), r: rand(30, 50), w: pick([1, 2]) })),
   };
+}
+
+function pixelRing(x, y, r, col) {
+  if (r < 1) return;
+  for (let a = 0; a < Math.PI * 2; a += 0.7 / r) px(x + Math.cos(a) * r, y + Math.sin(a) * r, col);
 }
 
 function drawDeathFx() {
   if (!deathFx) return;
-  const f = deathFx, st = STYLE[f.i];
-  const grow = 1 - (1 - clamp(f.t / 0.3, 0, 1)) ** 3;
-  const c = Math.cos(f.ang), s = Math.sin(f.ang);
-  ctx.globalAlpha = clamp((1.8 - f.t) / 0.5, 0, 1);
-  for (const k of f.streaks) {
-    const half = k.len * grow / 2;
-    const cx = f.x + c * k.shift - s * k.off, cy = f.y + s * k.shift + c * k.off;
-    const col = k.black ? '#0a0608' : k.w > 1 ? st.body : st.edge;
-    for (let w = 0; w < k.w; w++) {
-      pixelLine(cx - c * half - s * w, cy - s * half + c * w, cx + c * half - s * w, cy + s * half + c * w, col);
+  const f = deathFx, st = STYLE[f.i], p = players[f.i];
+  if (f.t < DEATH_SUCK) {
+    const k = f.t / DEATH_SUCK;
+    ctx.save();
+    ctx.translate(Math.round(f.x), Math.round(f.y));
+    ctx.scale(1 - k, 1 - k);
+    drawGhostShape(f.i, 0, 0, p.ang, p.tail.map(t => ({ x: t.x - p.x, y: t.y - p.y })), true, false);
+    ctx.restore();
+    for (const t of f.tendrils) {
+      const r0 = t.r * (1 - k), wob = Math.sin(f.t * 20 + t.a * 3) * 3 * (1 - k);
+      for (let w = 0; w < t.w; w++) {
+        pixelLine(f.x + Math.cos(t.a) * (r0 + 12) + wob + w, f.y + Math.sin(t.a) * (r0 + 12), f.x + Math.cos(t.a) * r0 + w, f.y + Math.sin(t.a) * r0, DEATH_INK);
+      }
     }
+  } else if (f.t < DEATH_SUCK + DEATH_BLAST) {
+    const k = (f.t - DEATH_SUCK) / DEATH_BLAST, r = lerp(2, 60, 1 - (1 - k) ** 3);
+    ctx.globalAlpha = 1 - k;
+    for (let n = 0; n < 4; n++) pixelRing(f.x, f.y, r - n, DEATH_INK);
+    pixelRing(f.x, f.y, r + 1, st.edge);
+    pixelRing(f.x, f.y, r - 4, st.body);
+    ctx.globalAlpha = 1;
+    drawGlow(f.x, f.y, st.glow, 26, (1 - k) * 0.8);
   }
-  ctx.globalAlpha = 1;
 }
 
 // ---------- Title ----------
@@ -539,14 +554,15 @@ function renderTitleOverlay() {
     if (k % 2 === 0) drawFlower(x + 1, 48, FLOWER_COLORS[k % FLOWER_COLORS.length], true);
   }
   drawText('GEISTER-DUELL FUER 2 SPIELER', W / 2, 52, 1, '#ffffff', 'center', '#1a1030');
+  const py = ACY - 8;
   ctx.fillStyle = 'rgba(26,16,48,0.55)';
-  ctx.fillRect(W / 2 - 112, 102, 224, 66);
-  drawText('ROT: WASD + LEERTASTE', W / 2, 107, 1, STYLE[0].text, 'center', '#1a1030');
-  drawText('BLAU: PFEILTASTEN + ENTER', W / 2, 115, 1, STYLE[1].text, 'center', '#1a1030');
-  drawText('WEICH DEN BLOECKEN AUS, WENN SIE AUFTAUCHEN.', W / 2, 127, 1, '#ffffff', 'center', '#1a1030');
-  drawText('SCHLAG SIE AN - DIE SPLITTER TREFFEN DEN GEGNER.', W / 2, 135, 1, '#ffffff', 'center', '#1a1030');
-  drawText('ANGRIFFE BLOCKEN ANGRIFFE UND SPLITTER.', W / 2, 143, 1, '#ffffff', 'center', '#1a1030');
-  if (Math.floor(globalTime * 2.5) % 2 === 0) drawText('LEERTASTE ODER ENTER ZUM STARTEN', W / 2, 157, 1, '#fff27a', 'center', '#1a1030');
+  ctx.fillRect(W / 2 - 112, py, 224, 66);
+  drawText('ROT: WASD + LEERTASTE', W / 2, py + 5, 1, STYLE[0].text, 'center', '#1a1030');
+  drawText('BLAU: PFEILTASTEN + ENTER', W / 2, py + 13, 1, STYLE[1].text, 'center', '#1a1030');
+  drawText('WEICH DEN BLOECKEN AUS, WENN SIE AUFTAUCHEN.', W / 2, py + 25, 1, '#ffffff', 'center', '#1a1030');
+  drawText('SCHLAG SIE AN - DIE SPLITTER TREFFEN DEN GEGNER.', W / 2, py + 33, 1, '#ffffff', 'center', '#1a1030');
+  drawText('ANGRIFFE BLOCKEN ANGRIFFE UND SPLITTER.', W / 2, py + 41, 1, '#ffffff', 'center', '#1a1030');
+  if (Math.floor(globalTime * 2.5) % 2 === 0) drawText('LEERTASTE ODER ENTER ZUM STARTEN', W / 2, py + 55, 1, '#fff27a', 'center', '#1a1030');
   drawText(`MUSIK ${Sound.isMuted() ? 'AUS' : 'AN'} - TASTE M`, W - 3, H - 7, 1, '#ffffff', 'right', '#1a1030');
 }
 

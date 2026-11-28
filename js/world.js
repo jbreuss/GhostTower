@@ -65,145 +65,202 @@ function drawBirds() {
 
 // ---------- Tower ----------
 
-const towerCanvas = (() => {
-  const c = createCanvas(W, H), g = c.getContext('2d');
-  const rnd = seeded(4242);
-  const pickR = arr => arr[Math.floor(rnd() * arr.length)];
-  const dot = (x, y, col) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); };
-  const NOTCH = 5;
-  const inTower = (x, y) => {
-    if (x < TOWER.x0 || x >= TOWER.x1 || y < TOWER.y0 || y >= TOWER.y1) return false;
-    const nx = x < TOWER.x0 + NOTCH || x >= TOWER.x1 - NOTCH, ny = y < TOWER.y0 + NOTCH || y >= TOWER.y1 - NOTCH;
-    if (!(nx && ny)) return true;
-    const cx = x < TOWER.x0 + NOTCH ? x - TOWER.x0 : TOWER.x1 - 1 - x;
-    const cy = y < TOWER.y0 + NOTCH ? y - TOWER.y0 : TOWER.y1 - 1 - y;
-    return cx >= 3 && cy >= 3 || (cx >= 3 && cy >= 0 && cx + cy >= 6) || (cy >= 3 && cx + cy >= 6);
-  };
-  const inInner = (x, y) => x >= INNER.x0 && x < INNER.x1 && y >= INNER.y0 && y < INNER.y1;
-  const inCrown = (x, y) => inTower(x, y) && !inInner(x, y);
-
-  for (let y = TOWER.y0; y < TOWER.y1; y++) {
-    for (let x = TOWER.x0; x < TOWER.x1; x++) {
-      if (!inCrown(x, y)) continue;
-      if (!inCrown(x - 1, y) || !inCrown(x + 1, y) || !inCrown(x, y - 1) || !inCrown(x, y + 1)) {
-        dot(x, y, inInner(x + 1, y) || inInner(x, y + 1) || inInner(x - 1, y) || inInner(x, y - 1) ? '#24060e' : '#2a0812');
-        continue;
-      }
-      const ry = y - TOWER.y0, row = Math.floor(ry / 5), by = ry % 5;
-      const bx = (x - TOWER.x0 + row * 5) % 10;
-      let col;
-      if (by === 0 || bx === 0) col = '#4a1424';
-      else if (by === 1 || bx === 1) col = '#b84e60';
-      else if (by === 4 || bx === 9) col = '#661c2c';
-      else col = rnd() < 0.12 ? '#9a3a4c' : '#86303f';
-      const sx = (x - TOWER.x0) / TOWER_SIZE, sy = (y - TOWER.y0) / TOWER_SIZE;
-      dot(x, y, mixHex(col, sx + sy < 0.6 ? '#ffd8c8' : '#2a0818', sx + sy < 0.6 ? (0.6 - sx - sy) * 0.25 : (sx + sy - 0.6) * 0.18));
-    }
-  }
-
-  const clump = (cx, cy) => {
-    for (let k = 0; k < 5; k++) {
-      const x = Math.round(cx + (rnd() - 0.5) * 9), y = Math.round(cy + (rnd() - 0.5) * 7);
-      g.fillStyle = pickR(['#1a6a4a', '#2a8a5e', '#0e4a34']);
-      g.fillRect(x, y, 3, 3);
-      dot(x, y, '#3aa070');
-    }
-  };
-  for (const [x, y] of [[INNER.x0 + 3, INNER.y0 + 3], [INNER.x1 - 4, INNER.y0 + 3], [INNER.x0 + 3, INNER.y1 - 4], [INNER.x1 - 4, INNER.y1 - 4]]) clump(x, y);
-  for (let k = 0; k < 6; k++) {
-    const side = Math.floor(rnd() * 4);
-    const x = side < 2 ? lerp(INNER.x0 + 20, INNER.x1 - 20, rnd()) : side === 2 ? INNER.x0 - 2 : INNER.x1 + 1;
-    const y = side >= 2 ? lerp(INNER.y0 + 20, INNER.y1 - 20, rnd()) : side === 0 ? INNER.y0 - 2 : INNER.y1 + 1;
-    clump(x, y);
-  }
-
-  for (let k = 0; k < 90; k++) {
-    const x = Math.floor(lerp(TOWER.x0 + 2, TOWER.x1 - 3, rnd())), y = Math.floor(lerp(TOWER.y0 + 2, TOWER.y1 - 3, rnd()));
-    if (!inCrown(x, y) || !inCrown(x - 1, y + 1) || !inCrown(x + 1, y + 1)) continue;
-    const col = pickR(LEAF_COLORS);
-    dot(x - 1, y + 1, '#2a7a22');
-    dot(x, y, col);
-    dot(x + 1, y + 1, '#2a7a22');
-    if (rnd() < 0.5) dot(x + 2, y, pickR(LEAF_COLORS));
-    if (rnd() < 0.2) dot(x, y - 1, pickR(FLOWER_COLORS));
-  }
-  return c;
-})();
-
-const WALL_SCALE = 120;
-const WALL_FALL_SPEED = 22;
-const WALL_SPAN = INNER.x1 - INNER.x0;
-let wallFall = 0;
-const wallCanvas = createCanvas(W, H), wallCtx = wallCanvas.getContext('2d');
-const wallImage = wallCtx.createImageData(W, H), wallPix = new Uint32Array(wallImage.data.buffer);
-const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
-const WALL_COL = {
-  stone: ['#a8c890', '#98b880', '#b4d49a'].map(rgb), highlight: rgb('#c8e4b0'), mortar: rgb('#6a8a58'),
-  frame: rgb('#f4f0e4'), glass: rgb('#2a2a48'), zig1: rgb('#ffc848'), zig2: rgb('#f09a20'),
-  vine: rgb('#2a7a22'), leaf: LEAF_COLORS.map(rgb), flower: FLOWER_COLORS.map(rgb),
-};
-const FOG_RGB = rgb(FOG);
-
 const hash2 = (a, b) => {
   let h = (a * 374761393 + b * 668265263) | 0;
   h = Math.imul(h ^ (h >>> 13), 1274126177);
   return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
 };
 
+const LIGHT_DIR = [0.6, 0.8];
+const ROOF_TILE = '#c84a32', ROOF_RIDGE = '#d8c8a0';
+
+function shadeHex(hex, f) {
+  const n = parseInt(hex.slice(1), 16);
+  return `rgb(${[n >> 16, (n >> 8) & 255, n & 255].map(v => clamp(Math.round(v * f), 0, 255)).join(',')})`;
+}
+
+function towerPoint(ang, m) {
+  const dx = Math.cos(ang), dy = Math.sin(ang), k = m / towerMetric(dx, dy);
+  return [ACX + dx * k, ACY + dy * k];
+}
+
+const U_SCALE = (() => {
+  const k = Math.round(2 * Math.PI * 1.25 * R_IN / 12);
+  return k * 12 / (2 * Math.PI);
+})();
+const angleU = (dx, dy) => (Math.atan2(dy, dx) + Math.PI) * U_SCALE;
+
+const towerShadow = (() => {
+  const c = createCanvas(W, H), g = c.getContext('2d');
+  g.fillStyle = 'rgba(20,40,90,0.28)';
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) if (towerMetric(x + 0.5 - ACX, y + 0.5 - ACY) < R_OUT) g.fillRect(x, y, 1, 1);
+  }
+  return c;
+})();
+
+const towerCanvas = (() => {
+  const c = createCanvas(W, H), g = c.getContext('2d'), rnd = seeded(77);
+  const dot = (x, y, col) => { g.fillStyle = col; g.fillRect(x, y, 1, 1); };
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = x + 0.5 - ACX, dy = y + 0.5 - ACY, m = towerMetric(dx, dy);
+      if (m < R_IN || m >= R_OUT) continue;
+      const t = m - R_IN, [nx, ny] = towerNormal(dx, dy);
+      const sun = 0.86 + 0.24 * (-nx * LIGHT_DIR[0] - ny * LIGHT_DIR[1]);
+      let col;
+      if (t < 1 || m >= R_OUT - 1) col = '#2a0a0a';
+      else if (t < 3) col = shadeHex(ROOF_RIDGE, sun * (t < 2 ? 1.1 : 0.85));
+      else if (m >= R_OUT - 2.5) col = shadeHex('#5a1a10', sun);
+      else {
+        const row = Math.floor((t - 3) / 4), ry = t - 3 - row * 4, U = angleU(dx, dy) * (m / R_IN);
+        const tu = (U + (row % 2) * 3) % 6;
+        const vary = 0.92 + hash2(row, Math.floor((U + (row % 2) * 3) / 6)) * 0.16;
+        col = shadeHex(ROOF_TILE, sun * (ry < 1 ? 1.18 : ry > 3 ? 0.62 : 1) * (tu < 0.8 ? 0.72 : 1) * vary);
+      }
+      dot(x, y, col);
+    }
+  }
+  for (let k = 0; k < 50; k++) {
+    const [x, y] = towerPoint(rnd() * Math.PI * 2, R_IN + 5 + rnd() * (ROOF - 8));
+    dot(Math.round(x) - 1, Math.round(y) + 1, '#1a0a10');
+    dot(Math.round(x), Math.round(y), '#1a0a10');
+    dot(Math.round(x) + 1, Math.round(y) + 1, '#1a0a10');
+  }
+  for (const ang of [-3 * Math.PI / 4, -Math.PI / 4, Math.PI / 4, 3 * Math.PI / 4]) {
+    const [x, y] = towerPoint(ang, R_IN + ROOF * 0.5), r = 15;
+    g.fillStyle = 'rgba(20,10,30,0.35)';
+    for (let yy = -r; yy <= r; yy++) {
+      for (let xx = -r; xx <= r; xx++) if (Math.hypot(xx, yy) <= r) g.fillRect(Math.round(x + xx + 2), Math.round(y + yy + 3), 1, 1);
+    }
+    for (let yy = -r; yy <= r; yy++) {
+      for (let xx = -r; xx <= r; xx++) {
+        const d = Math.hypot(xx, yy);
+        if (d > r) continue;
+        if (d > r - 1) {
+          dot(Math.round(x + xx), Math.round(y + yy), '#2a0a0a');
+          continue;
+        }
+        const a = Math.atan2(yy, xx), sun = 0.8 + 0.35 * (-Math.cos(a) * LIGHT_DIR[0] - Math.sin(a) * LIGHT_DIR[1]);
+        const ring = Math.floor(d / 3), seam = ((a + ring * 0.3) * 8 / Math.PI) % 1 < 0.15;
+        dot(Math.round(x + xx), Math.round(y + yy), shadeHex(ROOF_TILE, sun * (seam ? 0.7 : 1) * (d % 3 < 0.8 ? 1.15 : 1)));
+      }
+    }
+    g.fillStyle = '#2a1808';
+    g.fillRect(Math.round(x) - 2, Math.round(y) - 2, 4, 4);
+    g.fillStyle = '#ffd060';
+    g.fillRect(Math.round(x) - 1, Math.round(y) - 1, 2, 2);
+  }
+  return c;
+})();
+
+const WALL_SCALE = 120;
+const WALL_FALL_SPEED = 22;
+const WALL_DMAX = R_IN / R_ARENA;
+let wallFall = 0;
+const wallCanvas = createCanvas(W, H), wallCtx = wallCanvas.getContext('2d');
+const wallImage = wallCtx.createImageData(W, H), wallPix = new Uint32Array(wallImage.data.buffer);
+const rgb = hex => { const n = parseInt(hex.slice(1), 16); return [n >> 16, (n >> 8) & 255, n & 255]; };
+const WALL_COL = {
+  stone: ['#a8c890', '#98b880', '#b4d49a'].map(rgb), highlight: rgb('#c8e4b0'), mortar: rgb('#6a8a58'),
+  winOutline: rgb('#2a2a3a'), pane: rgb('#b8d4ee'), paneHi: rgb('#eef6ff'), slit: rgb('#1a1a24'),
+  zig1: rgb('#ffd060'), zig2: rgb('#f09a20'), zig3: rgb('#b86a10'), gold: rgb('#ffd060'),
+  frieze: rgb('#7a9a68'), rosette: rgb('#efe6cc'), rosetteCore: rgb('#d07a30'), leaf: LEAF_COLORS.map(rgb),
+};
+const FOG_RGB = rgb(FOG);
+
 const wallMap = (() => {
-  const cx = (INNER.x0 + INNER.x1) / 2, cy = (INNER.y0 + INNER.y1) / 2, hr = WALL_SPAN / 2, dMax = hr / (hr - FACE);
   const map = [];
-  for (let y = INNER.y0; y < INNER.y1; y++) {
-    for (let x = INNER.x0; x < INNER.x1; x++) {
-      if (x >= ARENA.x0 && x < ARENA.x1 && y >= ARENA.y0 && y < ARENA.y1) continue;
-      const dx = x + 0.5 - cx, dy = y + 0.5 - cy, h = Math.max(Math.abs(dx), Math.abs(dy));
-      const vertical = Math.abs(dy) >= Math.abs(dx);
-      const face = vertical ? (dy < 0 ? 0 : 3) : (dx < 0 ? 1 : 2);
-      const d = hr / h;
-      const light = [0.72, 0.82, 1.08, 1.0][face] * (h > hr - 3 ? 0.7 : 1) * (Math.abs(Math.abs(dx) - Math.abs(dy)) < 1.2 ? 0.75 : 1);
+  for (let y = 0; y < H; y++) {
+    for (let x = 0; x < W; x++) {
+      const dx = x + 0.5 - ACX, dy = y + 0.5 - ACY, m = towerMetric(dx, dy);
+      if (m < R_ARENA || m >= R_IN) continue;
+      const d = R_IN / m, [nx, ny] = towerNormal(dx, dy);
       map.push({
-        i: y * W + x, face, U: ((vertical ? dx : dy) / h + 1) * hr, Y: (d - 1) * WALL_SCALE,
-        uSpan: hr / h, ySpan: (hr / Math.max(0.5, h - 0.5) - hr / (h + 0.5)) * WALL_SCALE,
-        light, fog: ((d - 1) / (dMax - 1)) ** 1.4 * 0.8,
+        i: y * W + x, U: angleU(dx, dy), Y: (d - 1) * WALL_SCALE,
+        ySpan: (R_IN / Math.max(0.5, m - 0.5) - R_IN / (m + 0.5)) * WALL_SCALE,
+        light: (0.9 + 0.2 * (nx * LIGHT_DIR[0] + ny * LIGHT_DIR[1])) * (m > R_IN - 3 ? 0.7 : 1),
+        fog: ((d - 1) / (WALL_DMAX - 1)) ** 1.4 * 0.8,
       });
     }
   }
   return map;
 })();
 
-function wallTexel(face, U, Y) {
-  const wRow = Math.floor(Y / 44), wy = Y - wRow * 44;
-  if (wy > 12 && wy < 30) {
-    const du = Math.abs(U - (20 + hash2(face * 31 + 7, wRow) * (WALL_SPAN - 40)));
-    if (du < 6 && !(wy < 15 && du > 6 - (wy - 12) * 1.6)) {
-      const frame = du > 4.6 || wy < 13.5 || wy > 28.5 || du < 0.7 || Math.abs(wy - 21) < 0.7;
-      return frame ? WALL_COL.frame : WALL_COL.glass;
-    }
+function windowTexel(U, Y) {
+  const row = Math.floor(Y / 48), wy = Y - row * 48;
+  if (wy < 12 || wy > 32) return null;
+  const off = (row % 2) * 35, s = Math.floor((U + off) / 70);
+  if (hash2(row, s) > 0.8) return null;
+  const du = Math.abs(U + off - (s * 70 + 35));
+  if (hash2(s, row + 5) < 0.4) {
+    if (du > 1.6 || wy < 14 || wy > 30) return null;
+    return du > 0.8 ? WALL_COL.winOutline : WALL_COL.slit;
   }
-  const zRow = Math.floor((Y + 22) / 44), zy = Y + 22 - zRow * 44;
-  const tri = Math.abs((((U % 10) + 10) % 10) - 5) * 0.6;
-  if (zy >= 2 + tri && zy < 4.5 + tri) return zy < 3.2 + tri ? WALL_COL.zig1 : WALL_COL.zig2;
-  const vcol = Math.floor(U / 3);
-  if (hash2(face * 97 + vcol, 1) < 0.07) {
-    const seg = Math.floor(Y / 3);
-    if (hash2(vcol, seg) < 0.75) return seg % 2 ? WALL_COL.vine : WALL_COL.leaf[Math.floor(hash2(seg, vcol) * 4)];
+  if (du > 6) return null;
+  if (wy < 18 && Math.hypot(du, wy - 18) > 6) return null;
+  if (du > 5 || wy > 31 || (wy < 18 && Math.hypot(du, wy - 18) > 5)) return WALL_COL.winOutline;
+  if (row % 2 === 0 ? du < 0.7 || Math.abs(wy - 23) < 0.7 : Math.abs(wy - 21) < 0.7 || Math.abs(wy - 26) < 0.7) return WALL_COL.winOutline;
+  return wy < 20 ? WALL_COL.paneHi : WALL_COL.pane;
+}
+
+function friezeTexel(U, Y) {
+  const r = Math.floor((Y + 24) / 48), zy = Y + 24 - r * 48;
+  if (zy < 0 || zy >= 10) return null;
+  const tri = Math.abs((((U % 12) + 12) % 12) - 6) * 0.42;
+  if (zy >= 2 + tri && zy < 6 + tri) {
+    const f = (zy - 2 - tri) / 4;
+    return f < 0.34 ? WALL_COL.zig1 : f < 0.67 ? WALL_COL.zig2 : WALL_COL.zig3;
   }
+  if ((zy < 1.5 || zy > 8.5) && ((U % 6) + 6) % 6 < 1.5) return WALL_COL.gold;
+  const rd = Math.hypot((((U % 36) + 36) % 36) - 18, zy - 5);
+  if (rd < 1.2) return WALL_COL.rosetteCore;
+  if (rd < 2.6) return WALL_COL.rosette;
+  return WALL_COL.frieze;
+}
+
+function brickTexel(U, Y) {
   const row = Math.floor(Y / 6), ry = Y - row * 6;
   const off = (row % 2) * 6, col = Math.floor((U + off) / 12), bx = U + off - col * 12;
   if (ry < 1 || bx < 1) return WALL_COL.mortar;
-  const hb = hash2(row * 13 + face, col);
-  if (hb < 0.12 && ry > 3.5) return WALL_COL.leaf[Math.floor(hash2(Math.floor(U), row) * 4)];
-  if (hb > 0.96 && ry > 2 && ry < 4 && bx > 4 && bx < 7) return WALL_COL.flower[Math.floor(hb * 1000) % FLOWER_COLORS.length];
+  const hb = hash2(row * 13, col);
+  if (hb < 0.1 && ry > 3.5) return WALL_COL.leaf[Math.floor(hash2(Math.floor(U), row) * 4)];
   return ry < 2 ? WALL_COL.highlight : WALL_COL.stone[Math.floor(hb * 3)];
 }
 
-const WALL_SAMPLES = [[-0.25, -0.25], [0.25, -0.25], [-0.25, 0.25], [0.25, 0.25]];
+const wallTexel = (U, Y) => windowTexel(U, Y) || friezeTexel(U, Y) || brickTexel(U, Y);
+const WALL_SAMPLES = [-0.25, 0.25];
+
+const TORCH_SPRITE = spriteFromRows(['.YY.', 'YOOY', 'OOOO', '.OO.', '.BB.', 'BBBB'], { Y: '#fff4a0', O: '#ff8a20', B: '#3a2410' });
+const WALL_TORCHES = [{ u: 0.33, period: 96, phase: 30 }, { u: 0.83, period: 96, phase: 78 }];
+
+function drawWallTorches() {
+  const span = 2 * Math.PI * U_SCALE, yMax = (WALL_DMAX - 1) * WALL_SCALE;
+  for (const t of WALL_TORCHES) {
+    for (let rep = 0; rep < 4; rep++) {
+      const ang = ((t.u + rep * 0.25) % 1) * span / U_SCALE - Math.PI;
+      for (let rel = ((t.phase + rep * 23 - wallFall) % t.period + t.period) % t.period; rel < yMax; rel += t.period) {
+        const depth = 1 + rel / WALL_SCALE, [x, y] = towerPoint(ang, R_IN / depth);
+        const scale = 1.3 / depth, fade = ((depth - 1) / (WALL_DMAX - 1)) ** 1.4 * 0.8;
+        const w = Math.max(1, Math.round(TORCH_SPRITE.width * scale)), h = Math.max(1, Math.round(TORCH_SPRITE.height * scale));
+        ctx.save();
+        ctx.translate(Math.round(x), Math.round(y));
+        ctx.rotate(ang + Math.PI / 2);
+        ctx.globalAlpha = 1 - fade;
+        ctx.drawImage(TORCH_SPRITE, -Math.round(w / 2), 2, w, h);
+        ctx.restore();
+        const flicker = 0.85 + Math.sin(globalTime * 20 + rel) * 0.15;
+        drawGlow(x - Math.cos(ang) * (h / 2 + 2), y - Math.sin(ang) * (h / 2 + 2), '#ff9030', (14 / depth + 4) * flicker, 0.6 * (1 - fade));
+      }
+    }
+  }
+}
 
 function renderWalls() {
   for (const m of wallMap) {
     let sr = 0, sg = 0, sb = 0;
-    for (const [su, sy] of WALL_SAMPLES) {
-      const c = wallTexel(m.face, m.U + su * m.uSpan, m.Y + wallFall + sy * m.ySpan);
+    for (const sy of WALL_SAMPLES) {
+      const c = wallTexel(m.U, m.Y + wallFall + sy * m.ySpan);
       sr += c[0];
       sg += c[1];
       sb += c[2];
@@ -216,18 +273,19 @@ function renderWalls() {
   }
   wallCtx.putImageData(wallImage, 0, 0);
   ctx.drawImage(wallCanvas, 0, 0);
+  drawWallTorches();
 }
 
 // ---------- Fog ----------
 
 const fogBase = (() => {
   const c = createCanvas(W, H), g = c.getContext('2d');
-  const grd = g.createRadialGradient(ACX, ACY, 4, ACX, ACY, AHW * 1.1);
+  const grd = g.createRadialGradient(ACX, ACY, 4, ACX, ACY, R_ARENA * 1.1);
   grd.addColorStop(0, '#9a68b0');
   grd.addColorStop(0.55, '#dca8d0');
   grd.addColorStop(1, '#f8dcea');
   g.fillStyle = grd;
-  g.fillRect(ARENA.x0, ARENA.y0, ARENA.x1 - ARENA.x0, ARENA.y1 - ARENA.y0);
+  g.fillRect(ACX - R_ARENA, ACY - R_ARENA, R_ARENA * 2, R_ARENA * 2);
   return c;
 })();
 
@@ -262,11 +320,19 @@ function updateFog(dt) {
   }
 }
 
+const ARENA_PATH = (() => {
+  const p = new Path2D(), r = R_ARENA, c = r / TOWER_CHAMFER - r;
+  [[r, -c], [r, c], [c, r], [-c, r], [-r, c], [-r, -c], [-c, -r], [c, -r]].forEach(([x, y], k) => {
+    if (k) p.lineTo(ACX + x, ACY + y);
+    else p.moveTo(ACX + x, ACY + y);
+  });
+  p.closePath();
+  return p;
+})();
+
 function clipArena() {
   ctx.save();
-  ctx.beginPath();
-  ctx.rect(ARENA.x0, ARENA.y0, ARENA.x1 - ARENA.x0, ARENA.y1 - ARENA.y0);
-  ctx.clip();
+  ctx.clip(ARENA_PATH);
 }
 
 function drawWisps(near) {

@@ -36,66 +36,7 @@ function overgrow(sprite, amount) {
   }
 }
 
-const STONE_COLORS = ['#8a8a96', '#a0a0ac', '#6e6e7a', '#9a8a90', '#8a9a8a'];
 const LEAF_TEAL = ['#1a8a6a', '#2ab08a', '#0e5a44'];
-
-function makeChunk() {
-  const wood = Math.random() < 0.45;
-  const unit = 5, cols = 4 + Math.floor(rand(0, 3)), rows = 3 + Math.floor(rand(0, 3));
-  const cells = Array.from({ length: rows }, (_, y) => Array.from({ length: cols }, (_, x) =>
-    !(x === 0 || y === 0 || x === cols - 1 || y === rows - 1) || Math.random() > 0.28));
-  const isolateCorner = (x, y, nx, ny) => {
-    if (cells[y][x] && !cells[y][nx] && !cells[ny][x]) cells[y][x] = false;
-  };
-  isolateCorner(0, 0, 1, 1);
-  isolateCorner(cols - 1, 0, cols - 2, 1);
-  isolateCorner(0, rows - 1, 1, rows - 2);
-  isolateCorner(cols - 1, rows - 1, cols - 2, rows - 2);
-  const w = cols * unit, h = rows * unit, M = 3;
-  const parts = [];
-  cells.forEach((row, y) => row.forEach((on, x) => {
-    if (on) parts.push({ dx: x * unit - w / 2, dy: y * unit - h / 2, w: unit, h: unit });
-  }));
-  const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h && cells[Math.floor(y / unit)][Math.floor(x / unit)];
-  const knots = Array.from({ length: 2 }, () => [rand(2, w - 2), rand(2, h - 2)]);
-  const horiz = w >= h, mottle = Math.floor(rand(0, 5));
-  const sprite = paint(w + M * 2, h + M * 2, (sx, sy) => {
-    const x = sx - M, y = sy - M;
-    if (!inside(x, y)) return null;
-    if (!inside(x - 1, y) || !inside(x + 1, y) || !inside(x, y - 1) || !inside(x, y + 1)) return '#14100e';
-    const lit = !inside(x - 2, y) || !inside(x, y - 2), shade = !inside(x + 2, y) || !inside(x, y + 2);
-    if (wood) {
-      if (lit) return '#f0d060';
-      if (shade) return '#7a5a18';
-      if (knots.some(([kx, ky]) => Math.abs(Math.hypot(x - kx, y - ky) - 1.5) < 0.6)) return '#6a4a14';
-      const u = horiz ? x : y, v = horiz ? y : x;
-      const g = Math.sin(v * 1.4 + Math.sin(u * 0.25) * 1.8);
-      return g > 0.7 ? '#9a7220' : g > 0.2 ? '#c8a030' : '#dcb444';
-    }
-    if (lit) return '#d0d0dc';
-    if (shade) return '#4a4a56';
-    return STONE_COLORS[(Math.floor(x / 2) * 7 + Math.floor(y / 2) * 13 + mottle) % STONE_COLORS.length];
-  });
-  if (wood || Math.random() < 0.5) {
-    const g = sprite.getContext('2d');
-    const side = Math.floor(rand(0, 4));
-    const [ix, iy] = [[0, 1], [-1, 0], [0, -1], [1, 0]][side];
-    for (let k = 0; k < 6; k++) {
-      let x = side === 1 ? w - 1 : side === 3 ? 0 : rand(0, w), y = side === 0 ? 0 : side === 2 ? h - 1 : rand(0, h);
-      let n = 0;
-      while (!inside(Math.floor(x), Math.floor(y)) && n++ < 30) { x += ix; y += iy; }
-      if (n >= 30) continue;
-      const lx = Math.round(x + M - 1 - ix * rand(0, 2)), ly = Math.round(y + M - 1 - iy * rand(0, 2));
-      g.fillStyle = '#0a2a20';
-      g.fillRect(lx - 1, ly - 1, 4, 4);
-      g.fillStyle = pick(LEAF_TEAL);
-      g.fillRect(lx, ly, 2, 2);
-      g.fillStyle = '#5ad8a8';
-      g.fillRect(lx, ly, 1, 1);
-    }
-  }
-  return { shape: 'rect', w, h, parts, sprite, chip: wood ? '#dcb444' : '#a0a0ac' };
-}
 
 function makeRock(r = Math.floor(rand(6, 12))) {
   const bumps = Array.from({ length: 9 }, () => rand(-0.9, 0.9));
@@ -139,21 +80,6 @@ function makeBeam() {
   });
   overgrow(sprite, 3);
   return { shape: 'rect', w, h, sprite, chip: '#d89a5a' };
-}
-
-function makeBarrel() {
-  const r = Math.floor(rand(7, 10));
-  const sprite = paintCircle(r, (dx, dy, d) => {
-    if (d > r - 0.6) return '#3a2210';
-    const s = lightOf(dx, dy, r);
-    if (Math.abs(d - (r - 1.8)) < 0.7) return s > 0.2 ? '#d0d6e4' : '#7a8090';
-    if (Math.abs(d - (r - 3.2)) < 0.5) return '#5a3618';
-    if (d < 1) return '#2a1808';
-    if (s > 0.5) return '#d89a5a';
-    return Math.floor((dx + r) / 3) % 2 ? '#b47a40' : '#9a6434';
-  });
-  overgrow(sprite, 1);
-  return { shape: 'circle', r, sprite, chip: '#d89a5a', drift: true };
 }
 
 function makeCrate() {
@@ -308,29 +234,6 @@ function makeBush() {
   };
 }
 
-function makeStump() {
-  const r = Math.floor(rand(9, 12));
-  const caps = Array.from({ length: 3 }, () => {
-    const a = rand(0, Math.PI * 2);
-    return { x: Math.round(Math.cos(a) * (r - 1)), y: Math.round(Math.sin(a) * (r - 1)), c: pick(MUSHROOM_COLORS) };
-  });
-  const sprite = paintCircle(r + 1, (dx, dy, d) => {
-    for (const c of caps) {
-      const m = Math.abs(dx - c.x) + Math.abs(dy - c.y);
-      if (m === 0) return '#ffffff';
-      if (m <= 2 && Math.abs(dy - c.y) <= 1) return c.c;
-    }
-    if (d > r) return null;
-    if (d > r - 1.5) return lightOf(dx, dy, r) > 0 ? '#9a6838' : '#5a3418';
-    if (d < 1) return '#7a4a20';
-    return Math.floor(d) % 2 ? '#f0c080' : '#d8a060';
-  });
-  return {
-    shape: 'circle', r, sprite, chip: '#f0c080',
-    glow: caps.map(c => ({ dx: c.x, dy: c.y, r: 10, color: c.c, a: 0.7, flicker: true })),
-  };
-}
-
 function makeBloom() {
   const r = Math.floor(rand(10, 13));
   const [c1, c2] = pick([['#ff5ab4', '#ffc0e8'], ['#c07aff', '#ecd8ff'], ['#ff8a3a', '#ffe0a0'], ['#5af0ff', '#d8fcff']]);
@@ -351,16 +254,258 @@ function makeBloom() {
   };
 }
 
+// ---------- Detailed objects ----------
+
+const objHash = (x, y, s) => {
+  let h = (x * 374761393 + y * 668265263 + s * 1442695041) | 0;
+  h = Math.imul(h ^ (h >>> 13), 1274126177);
+  return ((h ^ (h >>> 16)) >>> 0) / 4294967296;
+};
+const pickH = (arr, v) => arr[Math.floor(v * arr.length) % arr.length];
+
+function drawLeaves(g, spots) {
+  for (const [x, y, k] of spots) {
+    g.fillStyle = '#0a2a20';
+    g.fillRect(x - 1, y - 1, 4, 4);
+    g.fillStyle = LEAF_TEAL[k % 3];
+    g.fillRect(x, y, 2, 2);
+    g.fillStyle = '#6ae0b0';
+    g.fillRect(x, y, 1, 1);
+  }
+}
+
+function fineCracks(spr, col, n, seed) {
+  const g = spr.getContext('2d'), R = seeded(seed), m = spr.width / 2;
+  g.save();
+  g.globalCompositeOperation = 'source-atop';
+  g.fillStyle = col;
+  for (let k = 0; k < n; k++) {
+    let x = m + (R() - 0.5) * m, y = m + (R() - 0.5) * m;
+    for (let s = 0; s < 7; s++) {
+      g.fillRect(x | 0, y | 0, 1, 1);
+      x += R() * 2 - 1;
+      y += R() * 1.6 - 0.4;
+    }
+  }
+  g.restore();
+}
+
+const newSeed = () => Math.floor(rand(1, 1e6));
+
+function makeStoneChunk(seed = newSeed()) {
+  const R = seeded(seed), r = 11, lumps = Array.from({ length: 7 }, () => R() * 2 - 1);
+  const shapeR = a => r + lumps[Math.floor((a + Math.PI) / (Math.PI * 2) * 7) % 7] * 1.5 + Math.sin(a * 3 + seed) * 0.7;
+  const PAL = ['#3e3a4c', '#5a5468', '#7a7488', '#9a94a8', '#c4bed0'];
+  const sz = r * 2 + 6, m = sz / 2;
+  const spr = paint(sz, sz, (x, y) => {
+    const dx = x + 0.5 - m, dy = y + 0.5 - m, d = Math.hypot(dx, dy), rr = shapeR(Math.atan2(dy, dx));
+    if (d > rr) return null;
+    const lit = (-dx * 0.6 - dy * 0.8) / r;
+    let l = lit + (objHash(x >> 1, y >> 1, seed) - 0.5) * 0.4;
+    if (d > rr - 1.3) l += lit > 0 ? 0.45 : -0.35;
+    if (lit > 0.35 && objHash(x, y, seed + 9) < 0.5) return pickH(['#2a8a6a', '#3aaa7a', '#6ad0a0'], objHash(x, y, 3));
+    return PAL[clamp(Math.floor((l + 1) / 2 * 5), 0, 4)];
+  });
+  fineCracks(spr, '#2a2636', 3, seed);
+  drawLeaves(spr.getContext('2d'), [[m + 7, m + 4, 0], [m + 9, m + 1, 1], [m + 5, m + 7, 2], [m + 8, m + 7, 1]]);
+  return { shape: 'circle', r: 10, sprite: withOutline(spr), chip: '#c4bed0' };
+}
+
+function makeWoodChunk(seed = newSeed()) {
+  const R = seeded(seed), w = 30, h = 14;
+  const jagL = Array.from({ length: h }, () => Math.floor(R() * 5)), jagR = Array.from({ length: h }, () => Math.floor(R() * 5));
+  const knot = [8 + R() * 14, 4 + R() * 6];
+  const spr = paint(w, h, (x, y) => {
+    if (x < jagL[y] || x >= w - jagR[y]) return null;
+    if (x === jagL[y] || x === w - jagR[y] - 1) return '#f4d890';
+    if (y >= h - 2) return objHash(x, y, seed) < 0.5 ? '#4a2e14' : '#5e3a1a';
+    const kd = Math.hypot((x - knot[0]) * 0.8, y - knot[1]);
+    if (kd < 1.2) return '#7a5420';
+    if (kd < 2.2) return '#5a3a12';
+    let g = Math.sin(y * 1.5 + Math.sin(x * 0.22 + seed) * 1.6 + kd * 0.4) + (objHash(x, y, seed) - 0.5) * 0.4;
+    g += y < 2 ? 1.2 : y > h - 5 ? -0.6 : 0;
+    return ['#6a4614', '#94682a', '#b88a3c', '#d8aa50', '#f0c868'][clamp(Math.floor((g + 1.4) / 2.8 * 5), 0, 4)];
+  });
+  drawLeaves(spr.getContext('2d'), [[w - 8, 0, 0], [w - 5, 2, 1], [w - 10, 2, 2], [w - 6, -1, 1]]);
+  return { shape: 'rect', w: 26, h: 12, sprite: withOutline(spr), chip: '#f0c868' };
+}
+
+function makeBrickChunk(seed = newSeed()) {
+  const R = seeded(seed), w = 26, h = 19;
+  const bites = Array.from({ length: 4 }, () => [R() < 0.5 ? R() * 6 : w - R() * 6, R() < 0.5 ? R() * 5 : h - R() * 5, 3 + R() * 3]);
+  const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h && !bites.some(([bx, by, br]) => Math.hypot(x - bx, y - by) < br);
+  const spr = paint(w, h, (x, y) => {
+    if (!inside(x, y)) return null;
+    const row = Math.floor(y / 5), ry = y % 5, bx = (x + (row % 2) * 5) % 10;
+    if (ry === 4 || bx === 9) return '#4a1424';
+    if (!inside(x + 1, y) || !inside(x, y + 1)) return '#5a1a2a';
+    if (ry === 0 || bx === 0) return '#c25e70';
+    if (y < 3 && objHash(x, y, seed) < 0.45) return pickH(['#3fa82a', '#7ae03a', '#c8ff6a'], objHash(x, 1, seed));
+    return pickH(['#86303f', '#9a3a4c', '#7a2a38'], objHash(Math.floor((x + (row % 2) * 5) / 10), row, seed));
+  });
+  const g = spr.getContext('2d');
+  for (let k = 0; k < 6; k++) {
+    const x = Math.floor(R() * w);
+    if (!inside(x, 1)) continue;
+    g.fillStyle = '#2a7a22';
+    g.fillRect(x, 0, 1, 2);
+    g.fillStyle = '#7ae03a';
+    g.fillRect(x + (k % 2 ? 1 : -1), 0, 1, 1);
+  }
+  return { shape: 'rect', w: 24, h: 17, sprite: withOutline(spr), chip: '#c25e70' };
+}
+
+function makeMossRock(seed = newSeed()) {
+  const r = 10, sz = r * 2 + 4, m = sz / 2;
+  const MOSS = ['#4a7a30', '#6a9a38', '#9ac040', '#c8d848', '#e8f070'];
+  const STONE = ['#4a4250', '#625a6a', '#7e7686'];
+  const spr = paint(sz, sz, (x, y) => {
+    const dx = x + 0.5 - m, dy = y + 0.5 - m, d = Math.hypot(dx, dy) / (r + Math.sin(Math.atan2(dy, dx) * 4 + seed) * 0.6);
+    if (d > 1) return null;
+    const lit = (-dx * 0.6 - dy * 0.8) / r, n = objHash(x >> 1, y >> 1, seed) - 0.5;
+    if (lit + n * 0.5 > -0.25) {
+      if (objHash(x, y, seed + 5) < 0.04) return pickH(['#ffffff', '#ff8ac8', '#fff27a'], objHash(y, x, 2));
+      return MOSS[clamp(Math.floor((lit + n * 0.3 + 1) / 2 * 5 + (d > 0.85 && lit > 0 ? 1 : 0)), 0, 4)];
+    }
+    return STONE[clamp(Math.floor((lit + 1.2) * 1.6), 0, 2)];
+  });
+  return { shape: 'circle', r: 9, sprite: withOutline(spr), chip: '#c8d848' };
+}
+
+function makeCrystalChunk(seed = newSeed()) {
+  const R = seeded(seed), sz = 28, m = sz / 2;
+  const C = R() < 0.5 ? ['#ff6ae0', '#ffc0f4', '#b03aa0'] : ['#5af0ff', '#c8fcff', '#2a9ac8'];
+  const shards = Array.from({ length: 4 }, (_, k) => ({ a: -Math.PI / 2 + (k - 1.5) * 0.55 + (R() - 0.5) * 0.2, len: 8 + R() * 5, w: 2.4 + R() }));
+  const spr = paint(sz, sz, (x, y) => {
+    const dx = x + 0.5 - m, dy = y + 0.5 - m;
+    for (const s of shards) {
+      const along = dx * Math.cos(s.a) + dy * Math.sin(s.a), perp = -dx * Math.sin(s.a) + dy * Math.cos(s.a);
+      const lim = s.w * (1 - Math.max(0, along - s.len * 0.6) / (s.len * 0.4));
+      if (along > 0 && along < s.len && Math.abs(perp) < lim) return perp < -0.3 ? C[1] : perp > lim - 1 ? C[2] : C[0];
+    }
+    if (Math.hypot(dx, dy - 4) < 8 + Math.sin(Math.atan2(dy, dx) * 5 + seed)) {
+      const l = (-dx * 0.6 - (dy - 4) * 0.8) / 8 + (objHash(x, y, seed) - 0.5) * 0.4;
+      return ['#2e2a3e', '#433c58', '#5c5478', '#7a7298'][clamp(Math.floor((l + 1) * 2), 0, 3)];
+    }
+    return null;
+  });
+  return { shape: 'circle', r: 9, sprite: withOutline(spr), chip: C[0], glow: [{ dx: 1, dy: -4, r: 16, color: C[0], a: 0.6, flicker: true }] };
+}
+
+function makeStumpChunk(seed = newSeed()) {
+  const r = 10, sz = r * 2 + 6, m = sz / 2;
+  const caps = [[-0.8, pick(MUSHROOM_COLORS)], [2.2, pick(MUSHROOM_COLORS)]];
+  const spr = paint(sz, sz, (x, y) => {
+    const dx = x + 0.5 - m, dy = y + 0.5 - m, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    for (const [ca, col] of caps) {
+      const cx = Math.cos(ca) * (r - 1), cy = Math.sin(ca) * (r - 1);
+      if (Math.abs(dx - cx) <= 2 && dy - cy >= -1 && dy - cy <= 0) return dx - cx === -1.5 && dy - cy === -0.5 ? '#ffffff' : col;
+      if (Math.abs(dx - cx) < 0.6 && dy - cy > 0 && dy - cy < 2.5) return '#f8f0e0';
+    }
+    if (d > r + Math.sin(a * 9 + seed) * 0.6) return null;
+    if (d > r - 2) {
+      if ((-dx * 0.6 - dy * 0.8) / r > 0.3 && objHash(x, y, seed) < 0.5) return pickH(['#3aaa7a', '#6ad0a0'], objHash(y, x, 1));
+      return objHash(x, y, seed) < 0.5 ? '#4a2e14' : '#6a4422';
+    }
+    if (Math.abs(Math.sin(a - 0.6)) * d < 0.6 && Math.cos(a - 0.6) > 0) return '#5a3a12';
+    if (d < 1.2) return '#8a5a2a';
+    return Math.floor(d * 0.9) % 2 ? '#e0b070' : '#c8945a';
+  });
+  return {
+    shape: 'circle', r: 10, sprite: withOutline(spr), chip: '#e0b070',
+    glow: caps.map(([ca, col]) => ({ dx: Math.cos(ca) * (r - 1), dy: Math.sin(ca) * (r - 1), r: 9, color: col, a: 0.7, flicker: true })),
+  };
+}
+
+function makeRootTangle(seed = newSeed()) {
+  const R = seeded(seed), w = 30, h = 22;
+  const c = createCanvas(w, h), g = c.getContext('2d');
+  const curves = Array.from({ length: 5 }, () => {
+    const p0 = [R() * w, R() * h], p1 = [R() * w, R() * h], p2 = [R() * w, R() * h];
+    return t => [lerp(lerp(p0[0], p1[0], t), lerp(p1[0], p2[0], t), t), lerp(lerp(p0[1], p1[1], t), lerp(p1[1], p2[1], t), t)];
+  });
+  const blob = (x, y, r, col) => {
+    g.fillStyle = col;
+    for (let yy = -Math.ceil(r); yy <= r; yy++) {
+      for (let xx = -Math.ceil(r); xx <= r; xx++) if (xx * xx + yy * yy <= r * r) g.fillRect(Math.round(x) + xx, Math.round(y) + yy, 1, 1);
+    }
+  };
+  for (const [col, grow, off] of [['#7a4e2a', 0, 0], ['#a8743e', -0.8, -0.6]]) {
+    for (const f of curves) {
+      for (let t = 0; t <= 1; t += 0.02) {
+        const [x, y] = f(t), th = lerp(2.4, 0.8, t) + grow;
+        if (th > 0.3) blob(x + off, y + off, th, col);
+      }
+    }
+  }
+  const sprite = withOutline(c);
+  drawLeaves(sprite.getContext('2d'), curves.slice(0, 3).map((f, k) => { const [x, y] = f(1); return [Math.round(x), Math.round(y), k]; }));
+  return { shape: 'circle', r: 10, sprite, chip: '#a8743e' };
+}
+
+function makeSlateChunk(seed = newSeed()) {
+  const R = seeded(seed), w = 24, h = 18;
+  const bites = Array.from({ length: 3 }, () => [R() < 0.5 ? R() * 5 : w - R() * 5, R() * h, 3 + R() * 3]);
+  const inside = (x, y) => x >= 0 && y >= 0 && x < w && y < h && !bites.some(([bx, by, br]) => Math.hypot(x - bx, y - by) < br);
+  const PAL = ['#2e3a58', '#46587e', '#6278a4', '#8aa0c8'];
+  const spr = paint(w, h, (x, y) => {
+    if (!inside(x, y)) return null;
+    const row = Math.floor(y / 5), ry = y % 5, lx = (x + (row % 2) * 3) % 6;
+    if (ry === 4 && (lx === 0 || lx === 5)) return '#1e2638';
+    if (ry === 4) return objHash(x, row, seed) < 0.3 ? pickH(['#2a8a6a', '#3aaa7a'], objHash(row, x, 1)) : '#26304a';
+    if (lx === 0) return '#2a344e';
+    if (ry === 0 || lx === 1) return PAL[3];
+    return PAL[clamp(Math.floor(objHash(Math.floor((x + (row % 2) * 3) / 6), row, seed) * 3), 0, 2)];
+  });
+  return { shape: 'rect', w: 22, h: 16, sprite: withOutline(spr), chip: '#8aa0c8' };
+}
+
+function makeBarrel() {
+  const r = 10, sz = r * 2 + 2, m = sz / 2;
+  const spr = paint(sz, sz, (x, y) => {
+    const dx = x + 0.5 - m, dy = y + 0.5 - m, d = Math.hypot(dx, dy), a = Math.atan2(dy, dx);
+    if (d > r) return null;
+    const lit = (-dx * 0.6 - dy * 0.8) / r;
+    if (d > r - 1.8) {
+      if (Math.abs(Math.sin(a * 4)) < 0.12) return '#ffffff';
+      return lit > 0.2 ? '#d8dee8' : lit > -0.3 ? '#9aa0b0' : '#6a7080';
+    }
+    if (d > r - 3.4) {
+      const f = (a + Math.PI) / (Math.PI * 2) * 14, stave = Math.floor(f);
+      if (f - stave < 0.12) return '#4a2e14';
+      return stave % 2 ? '#a8743e' : '#94642e';
+    }
+    if (d > r - 4.2) return '#5a3618';
+    if (d < 1.2) return '#2a1808';
+    if (Math.floor((dy + r) / 3.2) !== Math.floor((dy + r + 0.6) / 3.2)) return '#6a4420';
+    return lit > 0.4 ? '#e0a868' : lit > -0.2 ? '#c08a50' : '#a07040';
+  });
+  return { shape: 'circle', r: 10, sprite: withOutline(spr), chip: '#e0a868', drift: true };
+}
+
 const OBJECT_TYPES = [
-  [7, makeChunk], [2, () => makeRock()], [1, makeRockCluster], [1.5, makeBeam], [1.5, makeBarrel], [1.5, makeCrate],
+  [3, makeStoneChunk], [3, makeWoodChunk], [2, makeBrickChunk], [2, makeMossRock], [1, makeCrystalChunk],
+  [1, makeStumpChunk], [1.5, makeRootTangle], [1.5, makeSlateChunk], [1.5, makeBarrel],
+  [1.5, () => makeRock()], [1, makeRockCluster], [1.2, makeBeam], [1.2, makeCrate],
   [1, makeColumn], [0.8, makeBell], [0.8, makeChandelier], [0.8, makeShield], [1.2, makeSpikeball],
-  [0.8, makeChest], [0.8, makeCauldron], [1.5, makeBush], [0.8, makeStump], [1, makeBloom],
+  [0.8, makeChest], [0.8, makeCauldron], [1.2, makeBush], [1, makeBloom],
 ];
 const OBJECT_WEIGHT = OBJECT_TYPES.reduce((s, [w]) => s + w, 0);
 
 // ---------- Objects ----------
 
 const objHalf = o => o.shape === 'circle' ? [o.r + 1, o.r + 1] : [o.w / 2, o.h / 2];
+
+const fitsArena = (x, y, hx, hy) =>
+  [[-hx, -hy], [hx, -hy], [-hx, hy], [hx, hy]].every(([a, b]) => towerMetric(x + a - ACX, y + b - ACY) <= R_ARENA - 2);
+
+function randomArenaPoint(hx, hy) {
+  for (let k = 0; k < 40; k++) {
+    const x = rand(ACX - R_ARENA + hx, ACX + R_ARENA - hx), y = rand(ACY - R_ARENA + hy, ACY + R_ARENA - hy);
+    if (fitsArena(x, y, hx, hy)) return [x, y];
+  }
+  return [ACX, ACY];
+}
 
 function spawnObject() {
   let roll = rand(0, OBJECT_WEIGHT), make = OBJECT_TYPES[0][1];
@@ -369,20 +514,15 @@ function spawnObject() {
   }
   const made = [].concat(make());
   const approach = Math.max(1.1, 2.0 - roundTime * 0.008), solidTime = rand(1.8, 2.8);
-  const bx = rand(ARENA.x0 + 26, ARENA.x1 - 26), by = rand(ARENA.y0 + 20, ARENA.y1 - 20);
+  const [bx, by] = randomArenaPoint(26, 20);
   made.forEach((m, k) => {
     const o = Object.assign(m, {
       t: 0, approach: approach + k * 0.15, solidTime, phase: 'approach', hitFlash: 0, landFlash: 0, vx: 0, vy: 0,
     });
     if (o.shape === 'rect' && !o.parts) o.parts = [{ dx: -o.w / 2, dy: -o.h / 2, w: o.w, h: o.h }];
     const [hx, hy] = objHalf(o);
-    if (made.length > 1) {
-      o.x = clamp(bx + m.ox, ARENA.x0 + hx + 2, ARENA.x1 - hx - 2);
-      o.y = clamp(by + m.oy, ARENA.y0 + hy + 2, ARENA.y1 - hy - 2);
-    } else {
-      o.x = rand(ARENA.x0 + hx + 3, ARENA.x1 - hx - 3);
-      o.y = rand(ARENA.y0 + hy + 3, ARENA.y1 - hy - 3);
-    }
+    if (made.length > 1) [o.x, o.y] = clampToShape(bx + m.ox, by + m.oy, R_ARENA - Math.hypot(hx, hy) - 2);
+    else [o.x, o.y] = randomArenaPoint(hx, hy);
     if (o.drift) {
       const a = rand(0, Math.PI * 2), s = rand(8, 18);
       o.vx = Math.cos(a) * s;
@@ -416,8 +556,15 @@ function updateObjects(dt) {
       const [hx, hy] = objHalf(o);
       o.x += o.vx * dt;
       o.y += o.vy * dt;
-      if (o.x < ARENA.x0 + hx + 2 || o.x > ARENA.x1 - hx - 2) { o.vx *= -1; o.x = clamp(o.x, ARENA.x0 + hx + 2, ARENA.x1 - hx - 2); }
-      if (o.y < ARENA.y0 + hy + 2 || o.y > ARENA.y1 - hy - 2) { o.vy *= -1; o.y = clamp(o.y, ARENA.y0 + hy + 2, ARENA.y1 - hy - 2); }
+      if (!fitsArena(o.x, o.y, hx, hy)) {
+        o.x -= o.vx * dt;
+        o.y -= o.vy * dt;
+        const [nx, ny] = towerNormal(o.x - ACX, o.y - ACY), dot = o.vx * nx + o.vy * ny;
+        if (dot > 0) {
+          o.vx -= 2 * dot * nx;
+          o.vy -= 2 * dot * ny;
+        }
+      }
     }
     const prev = o.phase;
     const end = o.approach + o.solidTime;
