@@ -9,6 +9,29 @@ function makeAI() {
   return { input: { ix: 0, iy: 0, attack: false }, think: 0, side: Math.random() < 0.5 ? 1 : -1 };
 }
 
+const AI_MELEE_RANGE = 45, AI_SHOT_MAX_TRAVEL = 160, AI_SHOT_MIN_TIME = 0.8;
+
+/** Chooses an unused solid object and the spot behind it from which a swing sends its splinters at the foe. */
+function pickSplinterShot(ai, p, foe) {
+  let best = null, bestCost = AI_SHOT_MAX_TRAVEL;
+  for (const o of objects) {
+    if (o.phase !== 'solid' || o.splintered || o.special?.kind === 'pull') continue;
+    if (o.approach + o.solidTime - o.t < AI_SHOT_MIN_TIME) continue;
+    const fx = o.x - foe.x, fy = o.y - foe.y, fd = Math.hypot(fx, fy) || 1;
+    if (fd < 35) continue;
+    const [hx, hy] = objHalf(o), reach = Math.max(hx, hy) + 11;
+    const x = o.x + fx / fd * reach, y = o.y + fy / fd * reach;
+    if (!fitsArena(x, y, PLAYER_R, PLAYER_R)) continue;
+    const cost = Math.hypot(x - p.x, y - p.y) - (o === ai.shotTarget ? 30 : 0);
+    if (cost < bestCost) {
+      bestCost = cost;
+      best = { o, x, y };
+    }
+  }
+  ai.shotTarget = best?.o ?? null;
+  return best;
+}
+
 function aiAttack(ai, dx, dy) {
   const d = Math.hypot(dx, dy) || 1;
   ai.input.ix = dx / d;
@@ -26,9 +49,22 @@ function updateAI(p, dt) {
 
   let mx = 0, my = 0;
   for (const o of objects) {
-    if (o.phase !== 'approach' || o.t / o.approach < 0.35) continue;
-    const [hx, hy] = objHalf(o), reach = Math.max(hx, hy) + PLAYER_R + 6;
     const dx = p.x - o.x, dy = p.y - o.y, d = Math.hypot(dx, dy) || 1;
+    if (o.special?.kind === 'pull' && o.phase === 'solid' && d < PULL_RADIUS) {
+      mx += dx / d * 2;
+      my += dy / d * 2;
+      continue;
+    }
+    if (o.phase !== 'approach') continue;
+    if (o.special?.kind === 'heal') {
+      if (p.lives < MAX_LIVES) {
+        mx -= dx / d * 4;
+        my -= dy / d * 4;
+      }
+      continue;
+    }
+    if (o.t / o.approach < 0.35) continue;
+    const [hx, hy] = objHalf(o), reach = Math.max(hx, hy) + PLAYER_R + 6;
     if (d < reach) {
       mx += dx / d * 3;
       my += dy / d * 3;
@@ -54,15 +90,16 @@ function updateAI(p, dt) {
     if (p.cooldown <= 0) {
       if (foe.swing && d < SWORD_R * 1.6 && Math.random() < 0.5) return aiAttack(ai, dx, dy);
       if (d < SWORD_R + 3 && Math.random() < 0.7) return aiAttack(ai, dx, dy);
-      if (d > 60) {
-        for (const o of objects) {
-          if (o.phase !== 'solid' || o.splintered) continue;
-          const ox = o.x - p.x, oy = o.y - p.y;
-          if (Math.hypot(ox, oy) < SWORD_R && angDiff(Math.atan2(oy, ox), Math.atan2(dy, dx)) < 0.7) return aiAttack(ai, ox, oy);
-        }
-      }
     }
-    if (d > 24) {
+    const shot = d > AI_MELEE_RANGE ? pickSplinterShot(ai, p, foe) : null;
+    if (shot) {
+      const cp = closestPoint(shot.o, p.x, p.y), cx = cp.x - p.x, cy = cp.y - p.y;
+      const aimed = angDiff(Math.atan2(cy, cx), Math.atan2(foe.y - cp.y, foe.x - cp.x)) < 1.2;
+      if (p.cooldown <= 0 && Math.hypot(cx, cy) < SWORD_R - 4 && aimed) return aiAttack(ai, cx, cy);
+      const tx = shot.x - p.x, ty = shot.y - p.y, td = Math.hypot(tx, ty) || 1;
+      mx += tx / td * 1.5;
+      my += ty / td * 1.5;
+    } else if (d > 24) {
       mx += dx / d;
       my += dy / d;
     } else {

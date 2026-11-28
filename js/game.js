@@ -380,7 +380,7 @@ function updateProjectiles(dt) {
 }
 
 function drawProjectile(pr) {
-  const st = STYLE[pr.owner];
+  const st = pr.owner < 0 ? NEUTRAL_STYLE : STYLE[pr.owner];
   drawGlow(pr.x, pr.y, st.body, 13, 0.85);
   addLight(pr.x, pr.y, 30, st.glow, 0.7);
   const d = Math.hypot(pr.vx, pr.vy) || 1, ux = pr.vx / d, uy = pr.vy / d;

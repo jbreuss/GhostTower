@@ -301,6 +301,14 @@ const Sound = (() => {
       noise(t, 2500, 1.4, 0.6, sfxBus, 'lowpass', 80);
       tone('sawtooth', 90, t, 0.8, 0.12, sfxBus, 30);
     },
+    heal: t => {
+      [784, 988, 1319].forEach((f, k) => tone('sine', f, t + k * 0.07, 0.35, 0.09, sfxBus));
+      tone('triangle', 1568, t + 0.21, 0.5, 0.05, sfxBus);
+    },
+    fire: t => {
+      noise(t, 2500, 0.2, 0.25, sfxBus, 'bandpass', 600);
+      tone('square', 320, t, 0.15, 0.06, sfxBus, 140);
+    },
     beep: t => tone('square', 660, t, 0.12, 0.06, sfxBus),
     go: t => tone('square', 990, t, 0.3, 0.07, sfxBus),
   };
